@@ -14,7 +14,7 @@ const rules=[
  ['security',/أمن|تشفير|security|cyber/i,'computer server equipment'],
  ['chip',/ذكاء|معالج|روبوت|ai\b|chip|robot/i,'computer processor circuit board']
 ];
-export function shotFor(scene,i=0){const h=String(scene?.h||''),n=String(scene?.n||''),en=String(scene?.v?.en||'');let match=rules.find(x=>x[1].test(h))||rules.find(x=>x[1].test(n+' '+en));const isEnergy=/شمس|طاق|كهرب|solar|energy|power/i.test(h+' '+n+' '+en);if(isEnergy){if(/فرق|أمس|اليوم|مقارن|قبل|بعد/.test(h))match=rules.find(x=>x[0]==='grid');else if(/مستقبل|مشرق/.test(h))match=rules.find(x=>x[0]==='future');else if(/خطوات|تنصيب|تركيب/.test(h))match=rules.find(x=>x[0]==='installation');else if(/شمس/.test(h))match=rules.find(x=>x[0]==='sun');}
+export function shotFor(scene,i=0){const h=String(scene?.h||''),n=String(scene?.n||''),en=String(scene?.v?.en||'');let match=rules.find(x=>x[1].test(h))||rules.find(x=>x[1].test(n+' '+en));const isEnergy=/شمس|طاق|كهرب|solar|energy|power/i.test(h+' '+n+' '+en);if(isEnergy){if(/مستقبل|مشرق/.test(h))match=rules.find(x=>x[0]==='future');else if(/فرق|أمس|اليوم|مقارن|(?:^|\s)(?:قبل|بعد)(?:\s|$)/.test(h))match=rules.find(x=>x[0]==='grid');else if(/خطوات|تنصيب|تركيب/.test(h))match=rules.find(x=>x[0]==='installation');else if(/شمس/.test(h))match=rules.find(x=>x[0]==='sun');}
  return {kind:match?.[0]||'abstract',query:match?.[2]||'',index:i};
 }
 export function directLayout(scene,i,style='auto',seed=''){const seq=families[style]||families.auto;if(seq.length===1)return seq[0];const offset=style==='auto'?Array.from(seed).reduce((a,c)=>a+c.charCodeAt(0),0)%seq.length:0;return seq[(offset+i)%seq.length];}
