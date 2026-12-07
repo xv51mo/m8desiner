@@ -71,7 +71,10 @@ export function render(ctx,canvas,scene,index,count,t,duration,opts={}){
   text('A',180,top+30,22,A,700,en,'ltr');text('B',540,top+30,22,B,700,en,'ltr');
   para(words[0],180,mid+10,250,31,19,3,fg,700);para(words[1]||'',540,mid+10,250,31,19,3,fg,700);
   ctx.restore();line(split,top,split,top+h,A,2);round(split-24,mid-24,48,48,24,bg,A);text('↔',split,mid,23,fg,700,en,'ltr');
- }else if(mode==='steps'||mode==='stack'||mode==='roles'){
+ }else if(mode==='roles'){
+  const n=words.length,w=n===1?620:305,rh=n<=2?h:(h-10)/2;
+  words.forEach((word,i)=>animated(i,()=>{const x=50+(n===1?0:(i%2)*315),y=top+Math.floor(i/2)*(rh+10);round(x,y,w,rh,16,P.card,L);round(x+16,y+16,38,38,10,i===0?A:B);text(String(i+1).padStart(2,'0'),x+35,y+35,16,bg,700,en,'ltr');para(word,x+w/2,y+rh*.64,w-35,29,18,3,fg,700);}));
+ }else if(mode==='steps'||mode==='stack'){
   const n=words.length, gap=10,rh=(h-gap*(n-1))/n;
   words.forEach((w,i)=>animated(i,()=>{const y=top+i*(rh+gap);round(50,y,620,rh,14,P.card,L);rect(662,y+12,3,Math.max(3,rh-24),i===0?A:B);round(70,y+(rh-46)/2,54,46,9,i===0?A:'#2D373D');text(String(i+1).padStart(2,'0'),97,y+rh/2,20,i===0?bg:fg,700,en,'ltr');para(w,641,y+rh/2,484,30,18,2,fg,700,rtl,'rtl','right');}));
  }else if(mode==='network'){
@@ -83,7 +86,13 @@ export function render(ctx,canvas,scene,index,count,t,duration,opts={}){
   line(x+25,top+40,x+w-25,top+40,L);for(let i=0;i<3;i++)round(x+27+i*14,top+23,7,7,3,i===0?A:i===1?B:L);
   const rh=(h-60)/Math.max(1,words.length);
   words.forEach((word,i)=>animated(i,()=>{const y=top+48+i*rh;round(x+25,y,w-50,Math.max(20,rh-8),9,P.card,L);round(x+35,y+8,20,20,5,i===0?A:B);para(word,x+w-37,y+(rh-8)/2,w-100,25,16,2,fg,600,rtl,'rtl','right');}));
- }else if(mode==='countdown'||mode==='numbers'){
+ }else if(mode==='countdown'){
+  round(50,top,620,h,18,P.card,L);
+  const left=Math.max(0,Math.ceil(duration-tt)),p=1-u;
+  text(String(left).padStart(2,'0'),360,mid-22,Math.min(108,h*.44),A,800,en,'ltr');
+  round(130,top+h*.77,460,6,3,L);round(130,top+h*.77,460*p,6,3,B);
+  para(words[0],360,top+h*.89,550,22,16,1,fg,600);
+ }else if(mode==='numbers'){
   const match=(v.k||title).match(/[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?/),number=match?.[0];
   round(50,top,620,h,18,P.card,L);
   if(number){const arabic=number.replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace('٫','.').replace(',','.');const val=Number(arabic),built=Number.isFinite(val)&&!opts.still?String(Math.round(val*ease(tt*1.4)*100)/100):number;text(built,360,mid-22,Math.min(106,h*.46),A,800,en,'ltr');para(words[0],360,top+h-36,550,24,16,2,fg,600);}
@@ -100,13 +109,16 @@ export function render(ctx,canvas,scene,index,count,t,duration,opts={}){
  // Takeaway and bilingual details, protected from Instagram overlays.
  const keyY=Y(.69),keyH=usable*.095;
  round(50,keyY,620,keyH,13,A);text('الخلاصة',651,keyY+keyH*.22,13,bg,700,rtl,'rtl','right',160);
- para(v.takeaway||title,651,keyY+keyH*.61,585,26,17,2,bg,700,rtl,'rtl','right',1.25);
+ if(v.takeawayEn){
+  para(v.takeaway||title,651,keyY+keyH*.49,585,22,16,1,bg,700,rtl,'rtl','right',1.2);
+  para(v.takeawayEn,69,keyY+keyH*.81,580,15,12,1,bg,600,en,'ltr','left',1.15);
+ }else para(v.takeaway||title,651,keyY+keyH*.61,585,25,17,2,bg,700,rtl,'rtl','right',1.2);
  const detailsY=Y(.797),detailsH=usable*.14;
  round(50,detailsY,620,detailsH,12,P.card,L);
  const ar=String(scene.n||''),eng=String(v.en||'');
  const hasEn=!!eng,arY=detailsY+detailsH*(hasEn?.25:.5),enY=detailsY+detailsH*.73;
- para(ar,650,arY,578,25,16,hasEn?3:4,fg,400,rtl,'rtl','right',1.22);
- if(hasEn){line(70,detailsY+detailsH*.50,650,detailsY+detailsH*.50,L);para(eng,70,enY,578,20,13,3,'#AEBBC6',400,en,'ltr','left',1.18);}
+ para(ar,650,arY,578,hasEn?20:25,14,hasEn?2:4,fg,400,rtl,'rtl','right',1.2);
+ if(hasEn){line(70,detailsY+detailsH*.50,650,detailsY+detailsH*.50,L);para(eng,70,enY,578,17,12,3,'#AEBBC6',400,en,'ltr','left',1.12);}
  const foot=Y(.975);text('@watad.tech',50,foot,19,A,700,en,'ltr','left',210);
  const source=opts.source?.trim();para(source?('المصدر: '+source):'المصدر غير مرفق',670,foot,385,17,13,2,'#A7B4BE',400,rtl,'rtl','right',1.2);
  ctx.restore();
