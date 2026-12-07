@@ -12,9 +12,9 @@ export async function wikiSearch(query,fetcher=fetch){const term=String(query).t
 export function projectHtml(files){const f=safeProject(files);const root=f.find(x=>x.path==='index.html');if(!root)return '';if(f.length!==1)return '';return root.content;}
 // Preview deliberately disables scripts and all network requests. No generated code gets site access.
 export function safePreview(html){
- const doc=new DOMParser().parseFromString(String(html),'text/html');
+ const template=document.createElement('template');template.innerHTML=String(html);const doc=template.content;
  // Static preview only: remove navigation, executable and embedded resource elements.
  doc.querySelectorAll('script,iframe,frame,frameset,object,embed,base,meta,link,form,svg,math,audio,video,source').forEach(e=>e.remove());
  for(const el of doc.querySelectorAll('*'))for(const a of [...el.attributes])if(/^on/i.test(a.name)||/^(href|src|srcset|action|formaction|ping|poster|background|xlink:href|target|download|autofocus|srcdoc)$/i.test(a.name))el.removeAttribute(a.name);
- return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; font-src data:; form-action &#39;none&#39;; base-uri &#39;none&#39;"></head><body>'+doc.body.innerHTML+'</body></html>';
+ return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src data:; font-src data:; form-action &#39;none&#39;; base-uri &#39;none&#39;"></head><body>' +template.innerHTML+'</body></html>';
 }
