@@ -80,7 +80,9 @@ export function draw(ctx,canvas,s,index,t,opt={}){
  // Title is the main hierarchy. Preserve the full Arabic run, not isolated glyphs.
  ctx.save();ctx.globalAlpha=.3+.7*entry;ctx.translate(0,20*(1-entry));para(title,360,327,600,id==='miyar'?68:60,34,3,fg,800,headFont);ctx.restore();
  const y=445,boxH=375;
- if(mode==='steps'||mode==='roles'){
+ if(mode==='roles'){
+  const count=Math.min(3,words.length);for(let i=0;i<count;i++){const f=ease(t*3*speed-i*.35),x=58+(i%2)*312,yy=y+20+Math.floor(i/2)*156;ctx.save();ctx.globalAlpha=.25+.75*f;ctx.translate(0,22*(1-f));rr(x,yy,count===1?604:292,139,16,card,line);rr(x+18,yy+17,40,40,10,secondary);text(String(i+1).padStart(2,'0'),x+38,yy+37,17,isLight?'#FFFFFF':bg,800,latin,'ltr');para(words[i],x+(count===1?302:146),yy+93,count===1?560:258,30,18,2,fg,800);ctx.restore();}
+ }else if(mode==='steps'){
   const count=Math.min(3,Math.max(1,words.length));
   for(let i=0;i<count;i++){const f=ease(t*3*speed-i*.38),yy=y+18+i*112;ctx.save();ctx.globalAlpha=.2+.8*f;ctx.translate(28*(1-f),0);rr(60,yy,600,91,16,card,line);rr(78,yy+17,59,57,12,secondary);text(String(i+1).padStart(2,'0'),108,yy+45,24,isLight?'#FFFFFF':bg,800,latin,'ltr');para(words[i],396,yy+46,475,32,20,2,fg,700);ctx.restore();}
  }else if(mode==='compare'||mode==='lightdark'){
@@ -118,7 +120,7 @@ export function draw(ctx,canvas,s,index,t,opt={}){
  const key=String(v.takeaway||v.k||title);
  rr(52,828,616,70,14,id==='watad'?accent:id==='miyar'?secondary:id==='wamda'?accent:card,line);
  para(key,360,863,565,32,21,2,id==='watad'?'#0F1419':id==='miyar'?'#FFFFFF':id==='wamda'?'#0B1020':fg,800);
- const subtitleY=966;
+ const subtitleY=965;
  rr(52,918,616,181,15,card,line);
  para(ar,360,subtitleY,566,30,20,4,fg,500,af,'rtl','center',1.3);
  if(en){ln(80,1026,640,1026,line,1);para(en,360,1063,564,23,16,2,sub,600,latin,'ltr','center',1.25);}
