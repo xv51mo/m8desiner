@@ -1,0 +1,23 @@
+{
+  "name": "WATAD Executive Runtime",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "forwardPorts": [
+    10000
+  ],
+  "portsAttributes": {
+    "10000": {
+      "label": "WATAD TECH — العبد",
+      "onAutoForward": "openBrowser",
+      "visibility": "private"
+    }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core && python -m venv /tmp/watad-venv && /tmp/watad-venv/bin/pip install -r modrek/company/server/requirements.txt && /tmp/watad-venv/bin/python modrek/company/server/smoke.py",
+  "postStartCommand": "if ! curl -fsS http://127.0.0.1:10000/health >/dev/null 2>&1; then nohup /tmp/watad-venv/bin/python modrek/company/server/server.py >/tmp/watad-server.log 2>&1 & fi",
+  "customizations": {
+    "codespaces": {
+      "openFiles": [
+        "modrek/company/server/README.md"
+      ]
+    }
+  }
+}

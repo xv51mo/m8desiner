@@ -64,7 +64,7 @@ class Scene3D:
         scene=trimesh.Scene()
         for i,(p,v,f,c) in enumerate(self.parts):
             m=trimesh.Trimesh(vertices=v+np.array(p["position"]),faces=f,process=False)
-            m.visual.face_colors=(*c,255);scene.add_geometry(m,node_name=f"part_{i}_{p['kind']}")
+            m.visual.vertex_colors=np.tile(np.array((*c,255),dtype=np.uint8),(len(v),1));scene.add_geometry(m,node_name=f"part_{i}_{p['kind']}")
         scene.export(str(path))
         if Path(path).read_bytes()[:4]!=b"glTF": raise ValueError("GLB export invalid")
     def render(self,t,progress,camera="orbit",width=W,height=H):
