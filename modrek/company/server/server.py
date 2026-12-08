@@ -11,7 +11,9 @@ ROOT=Path(tempfile.mkdtemp(prefix="watad-"))
 STAFF=json.loads((Path(__file__).parent/"staff.json").read_text())
 BY_ID={x["id"]:x for x in STAFF}
 JOBS={};LOCK=threading.RLock();POOL=ThreadPoolExecutor(max_workers=1);MAX_JOBS=4;TTL=3600
-ORIGINS={"https://xv51mo.github.io"}
+ORIGINS={"https://xv51mo.github.io","http://127.0.0.1:10000","http://localhost:10000"}
+UI=Path(__file__).parent/"server-ui.html"
+ATTEMPTS={}
 def json_obj(raw):
     raw=str(raw)
     decoder=json.JSONDecoder()
@@ -156,6 +158,12 @@ def pipeline(job,password):
         job["status"]="blocked";job["summary"]="تعذر إكمال المشروع: "+s(str(exc),350);event(job,job["summary"])
     finally:
         job["updated"]=time.time()
+def allowed_origin(origin,host):
+    if origin in ORIGINS:return True
+    if not origin:return False
+    from urllib.parse import urlparse
+    p=urlparse(origin)
+    return p.scheme=="https" and (p.netloc==host or bool(re.fullmatch(r"[a-zA-Z0-9-]+-10000\.app\.github\.dev",p.netloc)))
 def purge():
     now=time.time()
     for k,j in list(JOBS.items()):
@@ -166,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args): pass
     def cors(self):
         origin=self.headers.get("Origin")
-        if origin in ORIGINS:self.send_header("Access-Control-Allow-Origin",origin)
+        if allowed_origin(origin,self.headers.get("Host","")):self.send_header("Access-Control-Allow-Origin",origin)
         self.send_header("Vary","Origin");self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization");self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS");self.send_header("Cache-Control","no-store");self.send_header("X-Content-Type-Options","nosniff")
     def reply(self,status,obj):
         b=json.dumps(obj,ensure_ascii=False).encode();self.send_response(status);self.cors();self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
@@ -177,8 +185,15 @@ class Handler(BaseHTTPRequestHandler):
         if not job or not secrets.compare_digest(token,"Bearer "+job["token"]):return None
         return job
     def do_POST(self):
+        if not allowed_origin(self.headers.get("Origin",""),self.headers.get("Host","")):return self.reply(403,{"error":"origin not allowed"})
+        approve=re.fullmatch(r"/jobs/([a-f0-9]{24})/approve",self.path)
+        if approve:
+            with LOCK:
+                j=self.token_job(approve[1])
+                if not j or j["status"]!="review":return self.reply(409,{"error":"job not ready for review"})
+                j["status"]="approved";event(j,"Mohammed: تم تسجيل الاعتماد، دون نشر خارجي")
+            return self.reply(200,{"status":"approved"})
         if self.path!="/jobs":return self.reply(404,{"error":"not found"})
-        if self.headers.get("Origin") not in ORIGINS:return self.reply(403,{"error":"origin not allowed"})
         try:
             n=int(self.headers.get("Content-Length","0"))
             if not 0<n<10000:return self.reply(413,{"error":"request too large"})
@@ -187,12 +202,25 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:return self.reply(400,{"error":"invalid request"})
         with LOCK:
             purge()
+            addr=self.client_address[0];stamp=time.time()
+            for a,times in list(ATTEMPTS.items()):
+                valid=[x for x in times if stamp-x<60]
+                if valid:ATTEMPTS[a]=valid
+                else:ATTEMPTS.pop(a,None)
+            history=ATTEMPTS.setdefault(addr,[])
+            if len(history)>=4:return self.reply(429,{"error":"too many attempts"})
+            history.append(stamp)
+            for key,old in list(JOBS.items()):
+                if old["status"]=="blocked" and not any((ROOT/key).glob("*")) and stamp-old["updated"]>10:
+                    shutil.rmtree(ROOT/key,ignore_errors=True);JOBS.pop(key,None)
             if len(JOBS)>=MAX_JOBS or any(j["status"] in {"queued","running"} for j in JOBS.values()):return self.reply(429,{"error":"free renderer busy; one job at a time"})
             id=secrets.token_hex(12);token=secrets.token_urlsafe(32);j={"id":id,"token":token,"brief":brief,"status":"queued","events":[],"summary":"","checks":[],"limits":[],"updated":time.time()};JOBS[id]=j;POOL.submit(pipeline,j,password)
         return self.reply(202,{"id":id,"token":token})
     def do_GET(self):
+        if self.path in {"/","/index.html"}:
+            b=UI.read_bytes();self.send_response(200);self.cors();self.send_header("Content-Type","text/html; charset=utf-8");self.send_header("Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; connect-src 'self'");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b);return
         if self.path=="/health":
-            return self.reply(200,{"status":"ready","version":"3","engine":"Python + trimesh + Pillow + FFmpeg","maxConcurrentJobs":1,"maxAudioSeconds":30,"selftest":"image, GLB and MP4 tested at Docker build"})
+            return self.reply(200,{"status":"ready","version":"3","engine":"Python + trimesh + Pillow + FFmpeg","maxConcurrentJobs":1,"maxAudioSeconds":30,"selftest":"Docker and CI configurations run real media smoke tests"})
         m=re.fullmatch(r"/jobs/([a-f0-9]{24})(?:/files/([a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}))?",self.path)
         if not m:return self.reply(404,{"error":"not found"})
         with LOCK:
