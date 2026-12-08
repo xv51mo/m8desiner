@@ -1,6 +1,6 @@
 import {plan3D,create3DRenderer} from './alabd-3d.js?v=1';
 import {runCompany,jsonObject} from './execution-runtime.js?v=11';
-import {directIdea,drawGraph} from '../watad-ai-director-v2.js?v=24';
+import {directMotionIdea,drawGraph} from '../watad-ai-director-v2.js?v=40';
 import {makeTimeline,sceneAt} from '../watad-animation-v1.js';
 import {cloudWriter,cloudReady,sceneIllustrator} from '../watad-cloud-animation-v1.js?v=25';
 import {localAnswer,releaseLocal} from '../watad-local-ai-v10.js?v=23';
@@ -59,7 +59,7 @@ export async function produceVideo({text,ai,password,signal,progress=()=>{},onAr
  guard(signal);progress('المدير الإبداعي: كتابة السيناريو وتحديد المشاهد…');
  const topic=str(text,500),canvas=document.createElement('canvas');canvas.width=720;canvas.height=1280;const ctx=canvas.getContext('2d',{alpha:false});
  let draft=checkpoint?.draft||null;
- const scenes=await directIdea(topic,{ai,illustrate:password?sceneIllustrator(password):null,progress:t=>{guard(signal);progress(t);},draft,onDraft:d=>{draft=d;onCheckpoint({draft});}});
+ const scenes=await directMotionIdea(topic,{ai,progress:t=>{guard(signal);progress(t);},draft,onDraft:d=>{draft=d;onCheckpoint({draft});}});
  guard(signal);const script=scenes.map((s,i)=>'مشهد '+(i+1)+' — '+s.title+'\n'+s.text+'\n'+s.visual).join('\n\n');onArtifact({name:'storyboard.txt',type:'text/plain',blob:new Blob([script],{type:'text/plain'}),label:'السيناريو'});
  for(let i=0;i<scenes.length;i++){const s=scenes[i];if(s.graph.missing)continue;drawShot(ctx,canvas,[s],[{start:0,end:1}],.5);onArtifact({name:'scene-'+(i+1)+'.png',type:'image/png',blob:await blobOf(canvas),label:'معاينة المشهد '+(i+1)});}
  const missing=scenes.filter(s=>s.graph.missing).length;if(missing)throw Error(missing+' مشاهد لم يتوفر لها رسم. حُفظ السيناريو والمشاهد المكتملة. '+(scenes.find(s=>s.graph.missing)?.visualError||''));
@@ -68,7 +68,7 @@ export async function produceVideo({text,ai,password,signal,progress=()=>{},onAr
  guard(signal);await document.fonts?.ready;const result=await encodeMP4({canvas,draw:t=>drawShot(ctx,canvas,scenes,spans,t),decoded:audio.decoded,sceneCount:scenes.length,signal,progress});
  onArtifact({name:'watad-video.mp4',type:'video/mp4',blob:result.blob,label:'الفيديو النهائي للمراجعة'});
  const photos=scenes.filter(s=>s.graph.photo).length;
- return {summary:'تم تصدير MP4 بصوت Fenrir: '+result.width+'×'+result.height+'، '+result.duration.toFixed(1)+' ثانية، '+result.frames+' إطارًا.',limits:[photos?photos+' مشاهد صور بحركة كاميرا، وليست تحريك أجزاء مستقلًا.':'رسوم 2D برمجية مبسطة.', 'توقيت الترجمة تقديري؛ الجودة الفنية والدقة العلمية تحتاجان مراجعة بشرية.'],checks:[{status:'pass',name:'اكتمال الفيديو والصوت',detail:'فحص الحاوية ومساري الصوت والصورة وعدد الإطارات والمدة'}]};
+ return {summary:'تم تصدير MP4 بصوت Fenrir: '+result.width+'×'+result.height+'، '+result.duration.toFixed(1)+' ثانية، '+result.frames+' إطارًا.',limits:[photos?photos+' مشاهد صور بحركة كاميرا، وليست تحريك أجزاء مستقلًا.':'طبقات 2D متحركة بشكل مستقل؛ هندسة مبسطة.', 'توقيت الترجمة تقديري؛ الجودة الفنية والدقة العلمية تحتاجان مراجعة بشرية.'],checks:[{status:'pass',name:'اكتمال الفيديو والصوت',detail:'فحص الحاوية ومساري الصوت والصورة وعدد الإطارات والمدة'}]};
 }
 export async function produce3DVideo({text,ai,password,signal,progress=()=>{},onArtifact=()=>{},checkpoint=null,onCheckpoint=()=>{}}){
  guard(signal);if(!password)throw Error('أدخل رمز وتد الحالي لإنتاج الفيديو بالصوت.');

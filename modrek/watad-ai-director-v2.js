@@ -123,3 +123,25 @@ function drawObject(c,o,p,t){const X=x=>40+x*6.4,Y=y=>175+y*8.8;const f=ease((p-
  case 'label':c.direction='rtl';c.textAlign='center';c.textBaseline='middle';c.font='700 22px Arial';rect(c,0,0,Math.min(280,Math.max(70,c.measureText(o.text).width+26)),39,'#fffdf2');c.fillStyle='#263843';c.fillText(o.text,0,0,255);break;
  }c.restore();}
 export function drawGraph(c,graph,p,t){if(graph.photo&&graph.image){c.fillStyle='#263843';c.fillRect(0,0,720,1280);const im=graph.image,scale=Math.min(640/im.width,780/im.height)*(1+.04*p),w=im.width*scale,h=im.height*scale;c.drawImage(im,(720-w)/2,175+(820-h)/2,w,h);c.fillStyle='#fffdf2';c.font='600 20px Arial';c.textAlign='center';c.fillText(graph.generated?'رسم مولّد بالذكاء الاصطناعي':graph.source?'Wikimedia Commons · '+graph.license:graph.license,360,1040,660);return;}if(graph.missing){c.fillStyle='#263843';c.fillRect(0,0,720,1280);c.font='700 28px Arial';c.textAlign='center';c.direction='rtl';c.fillStyle='#fffdf2';c.fillText('لم يتوفر رسم لهذا المشهد',360,590,640);return;}const bg=backgrounds[graph.background]||backgrounds.studio,g=c.createLinearGradient(0,0,0,1050);g.addColorStop(0,bg[0]);g.addColorStop(1,bg[1]);c.fillStyle=g;c.fillRect(0,0,720,1280);c.fillStyle=bg[2];c.fillRect(0,910,720,370);if(graph.background==='cutaway'){for(let i=0;i<3;i++){c.fillStyle=['#d1a477','#ab805f','#8e6b58'][i];c.fillRect(0,600+i*150,720,150);}}else{line(c,[[0,910],[720,910]],'#263843',4);for(let i=0;i<9;i++)line(c,[[i*95-30,1010],[i*95+18,1010]],'#9a9b8c',2);}for(const o of graph.objects)drawObject(c,o,p,t);}
+
+const strictMotionSystem='You are a professional 2D motion designer. Draw a complete, layered, topic-specific scene, not isolated icons. Output compact rows only: background outdoor (or workshop, cutaway, lab, space, studio). Each next row: kind x y width height color motion dx dy. All x y w h in 0-100, centers. 6-14 meaningful shapes composing the subject, separate moving mechanical or visual parts. Kinds rect circle ellipse gear wheel tank person building tree cloud drop sun line arrow pipe polygon. Colors yellow teal blue red gray dark cream green brown white or hex. Motion none appear slide spin pulse flow rise fall. For slide provide dx/dy -50..50; for flow use pipe/arrow/line; for spin use gear/wheel. At least TWO different visibly moving objects, foreground and background. Do not use generic unrelated graphics. No still images, no explanations.';
+export function validateMotionGraph(raw){
+ const g=normalizeGraph(raw),visible=g.objects.filter(o=>o.kind!=='label');
+ const moving=visible.filter(o=>o.motion==='spin'?['gear','wheel','rect','person'].includes(o.kind):o.motion==='flow'?['line','arrow','pipe'].includes(o.kind):o.motion==='slide'?Math.abs(o.dx)+Math.abs(o.dy)>3:['appear','rise','fall','pulse'].includes(o.motion));
+ if(visible.length<5||moving.length<2)throw Error('المشهد يحتاج خمسة عناصر على الأقل وحركتين مستقلتين مرئيتين.');
+ return {...g,limited:false,movingCount:moving.length};
+}
+export async function directMotionIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{}}){
+ const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');
+ const scenes=draft?.topic===topic&&Array.isArray(draft.scenes)&&draft.scenes.length>=2?draft.scenes:await fromModel(ai,topic,storySystem,800,progress,normalizeStory);
+ onDraft({topic,scenes});
+ for(let i=0;i<scenes.length;i++){
+  const s=scenes[i];if(s.graph?.movingCount>=2&&!s.graph.photo&&!s.graph.missing)continue;
+  progress('مصمم التحريك: بناء طبقات المشهد '+(i+1)+' / '+scenes.length);
+  const prompt='Topic: '+topic+'\nShot: '+s.visual+'\nNarration: '+s.text;
+  try{s.graph=await fromModel(ai,prompt,strictMotionSystem,850,progress,validateMotionGraph,false);}
+  catch(e){s.graph={background:'studio',objects:[],missing:true,limited:true};s.visualError=String(e.message||e);onDraft({topic,scenes});throw Error('تعذر بناء حركة المشهد '+(i+1)+': '+s.visualError);}
+  onDraft({topic,scenes});
+ }
+ return scenes;
+}
