@@ -59,10 +59,43 @@ const catalog=[
  ['person',/person|worker|engineer|إنسان|انسان|عامل|مهندس/i,'yellow','appear',20,64,18,30],
  ['rect',/panel|battery|piston|لوح|بطارية|مكبس/i,'blue','slide',56,50,33,24]
 ];
-function semanticFallback(visual){const found=catalog.filter(x=>x[1].test(visual));if(!found.length)throw Error('النموذج لم يصمم رسومات مفهومة لهذا المشهد.');const objects=found.map(([kind,re,color,motion,x,y,w,h])=>({kind,x,y,w,h,color,motion,dx:12}));return {...normalizeGraph({background:/cloud|rain|sun|tree|مطر|شمس|سحاب/i.test(visual)?'outdoor':'workshop',objects}),limited:true,semanticFallback:true};}
-export async function directIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{}}){const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');let scenes;if(draft?.topic===topic&&Array.isArray(draft.scenes)&&draft.scenes.length>=2){scenes=draft.scenes;}else{progress('كتابة السيناريو…');scenes=await fromModel(ai,topic,storySystem,800,progress,normalizeStory);onDraft({topic,scenes});}
- for(let i=0;i<scenes.length;i++){if(scenes[i].graph&&!scenes[i].graph.limited)continue;progress('تصميم المشهد '+(i+1)+' / '+scenes.length);const prompt='Topic: '+topic+'\nShot: '+scenes[i].visual+'\nNarration: '+scenes[i].text;try{let best=null;for(let attempt=0;attempt<2;attempt++){try{const raw=await ai(prompt+(attempt?'\nDraw several relevant objects in separate rows.':''),{system:graphSystem,json:false,maxTokens:420,progress,history:[],kind:'general'});const g=normalizeGraph(raw);if(!best||g.objects.length>best.objects.length)best=g;if(!g.limited)break;}catch{}}if(best)scenes[i].graph=best;else scenes[i].graph=semanticFallback(scenes[i].visual);}catch(e){onDraft({topic,scenes});throw Error('المشهد '+(i+1)+': '+e.message+' السيناريو والمشاهد المكتملة محفوظة في الجلسة؛ اضغط اصنع الفيديو لإعادة المحاولة.');}onDraft({topic,scenes});}
- return scenes;
+// The model is a writer, not a reliable illustrator. Recover relevant visual objects
+// from ALL scene fields, then try public-domain imagery, otherwise mark the shot missing.
+export function semanticFallback(visual){const found=catalog.filter(x=>x[1].test(visual));if(!found.length)return null;const objects=found.map(([kind,re,color,motion,x,y,w,h])=>({kind,x,y,w,h,color,motion,dx:12}));return {...normalizeGraph({background:/cloud|rain|sun|tree|مطر|شمس|سحاب/i.test(visual)?'outdoor':'workshop',objects}),limited:true,semanticFallback:true};}
+export function photoQueries(topic,scene){const clean=s=>String(s||'').replace(/[^\p{L}\p{N}\s-]/gu,' ').replace(/\s+/g,' ').trim().slice(0,100);return [...new Set([clean(scene.visual),clean(scene.title),clean(topic)].filter(s=>s.length>2))];}
+const trusted=(raw,host)=>{try{const u=new URL(raw);return u.protocol==='https:'&&u.hostname===host?u.href:'';}catch{return '';}};
+export async function findScenePhoto(topic,scene,{fetcher=fetch,decode=decodePhoto,used=new Set()}={}){
+ for(const query of photoQueries(topic,scene)){try{
+ const params=new URLSearchParams({action:'query',generator:'search',gsrsearch:query+' filetype:bitmap',gsrnamespace:'6',gsrlimit:'8',prop:'imageinfo',iiprop:'url|mime|extmetadata',iiurlwidth:'900',format:'json',origin:'*'});
+ const res=await fetcher('https://commons.wikimedia.org/w/api.php?'+params,{signal:AbortSignal.timeout(6500)});if(!res.ok)continue;const data=await res.json();
+ const pages=Object.values(data.query?.pages||{}).sort((a,b)=>(a.index||99)-(b.index||99));
+ for(const p of pages.slice(0,6)){const m=p.imageinfo?.[0],license=m?.extmetadata?.LicenseShortName?.value||'',url=trusted(m?.thumburl,'upload.wikimedia.org'),source=trusted(m?.descriptionurl,'commons.wikimedia.org');
+ if(!url||!source||used.has(source)||!/^(public domain|cc0|cc0 1\.0)$/i.test(license)||!/^image\/(jpeg|png|webp)$/.test(m?.mime||''))continue;
+ try{const response=await fetcher(url,{mode:'cors',signal:AbortSignal.timeout(5000)});if(!response.ok)continue;const blob=await response.blob();if(blob.size>8*1024*1024||!/^image\/(jpeg|png|webp)$/.test(blob.type))continue;const image=await decode(blob);if(!image?.width||!image?.height)continue;used.add(source);return {background:'studio',objects:[],limited:true,photo:true,image,source,license,photoTitle:String(p.title||'').replace(/^File:/,'').slice(0,180)};}catch{}
+ }
+ }catch{}
+ }return null;
+}
+async function decodePhoto(blob){const url=URL.createObjectURL(blob);try{const image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error('Image decode failed'));im.src=url;});const c=document.createElement('canvas'),scale=Math.min(1,900/Math.max(image.naturalWidth,image.naturalHeight));c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));c.getContext('2d').drawImage(image,0,0,c.width,c.height);return c;}finally{URL.revokeObjectURL(url);}}
+export async function directIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{},photoFinder=findScenePhoto}){
+ const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');let scenes;
+ if(draft?.topic===topic&&Array.isArray(draft.scenes)&&draft.scenes.length>=2){scenes=draft.scenes;}
+ else{progress('كتابة السيناريو…');scenes=await fromModel(ai,topic,storySystem,800,progress,normalizeStory);onDraft({topic,scenes});}
+ const used=new Set(scenes.map(s=>s.graph?.source).filter(Boolean));
+ for(let i=0;i<scenes.length;i++){
+ const scene=scenes[i];if(scene.graph&&!scene.graph.missing)continue;
+ progress('تصميم المشهد '+(i+1)+' / '+scenes.length);
+ const prompt='Topic: '+topic+'\nShot: '+scene.visual+'\nNarration: '+scene.text;let best=null;
+ try{const raw=await ai(prompt,{system:graphSystem,json:false,maxTokens:420,progress,history:[],kind:'general'});best=normalizeGraph(raw);}catch{}
+ if(best&&!best.limited){scene.graph=best;}
+ else{
+ const semantic=semanticFallback([scene.visual,scene.title,scene.text,topic].join(' '));
+ if(semantic&&semantic.objects.length>=3){scene.graph=semantic;}
+ else{progress('البحث عن مرجع مرئي مرخّص للمشهد '+(i+1)+'…');let photo=null;try{photo=await photoFinder(topic,scene,{used});}catch{}
+ scene.graph=photo||best||semantic||{background:'studio',objects:[],limited:true,missing:true};}
+ }
+ onDraft({topic,scenes});
+ }return scenes;
 }
 const lerp=(a,b,t)=>a+(b-a)*t,clamp=v=>Math.max(0,Math.min(1,v)),ease=p=>{p=clamp(p);return p*p*(3-2*p)};
 function path(c,pts,close=false){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));if(close)c.closePath();}
@@ -88,4 +121,4 @@ function drawObject(c,o,p,t){const X=x=>40+x*6.4,Y=y=>175+y*8.8;const f=ease((p-
  case 'person':ellipse(c,0,-h*.33,w*.38,h*.28,'#d9a77f');rect(c,0,-h*.06,w*.48,h*.32,o.color);line(c,[[-w*.15,h*.1],[-w*.18,h*.45]],'#263843',12);line(c,[[w*.15,h*.1],[w*.18,h*.45]],'#263843',12);line(c,[[-w*.2,-h*.13],[-w*.45,h*.01]],'#263843',10);line(c,[[w*.2,-h*.13],[w*.43,-h*.22]],'#263843',10);rect(c,0,-h*.47,w*.47,h*.06,'#f4b548');break;
  case 'label':c.direction='rtl';c.textAlign='center';c.textBaseline='middle';c.font='700 22px Arial';rect(c,0,0,Math.min(280,Math.max(70,c.measureText(o.text).width+26)),39,'#fffdf2');c.fillStyle='#263843';c.fillText(o.text,0,0,255);break;
  }c.restore();}
-export function drawGraph(c,graph,p,t){const bg=backgrounds[graph.background]||backgrounds.studio,g=c.createLinearGradient(0,0,0,1050);g.addColorStop(0,bg[0]);g.addColorStop(1,bg[1]);c.fillStyle=g;c.fillRect(0,0,720,1280);c.fillStyle=bg[2];c.fillRect(0,910,720,370);if(graph.background==='cutaway'){for(let i=0;i<3;i++){c.fillStyle=['#d1a477','#ab805f','#8e6b58'][i];c.fillRect(0,600+i*150,720,150);}}else{line(c,[[0,910],[720,910]],'#263843',4);for(let i=0;i<9;i++)line(c,[[i*95-30,1010],[i*95+18,1010]],'#9a9b8c',2);}for(const o of graph.objects)drawObject(c,o,p,t);}
+export function drawGraph(c,graph,p,t){if(graph.photo&&graph.image){c.fillStyle='#263843';c.fillRect(0,0,720,1280);const im=graph.image,scale=Math.min(640/im.width,780/im.height)*(1+.04*p),w=im.width*scale,h=im.height*scale;c.drawImage(im,(720-w)/2,175+(820-h)/2,w,h);c.fillStyle='#fffdf2';c.font='600 20px Arial';c.textAlign='center';c.fillText('Wikimedia Commons · '+graph.license,360,1040,660);return;}if(graph.missing){c.fillStyle='#263843';c.fillRect(0,0,720,1280);c.font='700 28px Arial';c.textAlign='center';c.direction='rtl';c.fillStyle='#fffdf2';c.fillText('لم يتوفر رسم لهذا المشهد',360,590,640);return;}const bg=backgrounds[graph.background]||backgrounds.studio,g=c.createLinearGradient(0,0,0,1050);g.addColorStop(0,bg[0]);g.addColorStop(1,bg[1]);c.fillStyle=g;c.fillRect(0,0,720,1280);c.fillStyle=bg[2];c.fillRect(0,910,720,370);if(graph.background==='cutaway'){for(let i=0;i<3;i++){c.fillStyle=['#d1a477','#ab805f','#8e6b58'][i];c.fillRect(0,600+i*150,720,150);}}else{line(c,[[0,910],[720,910]],'#263843',4);for(let i=0;i<9;i++)line(c,[[i*95-30,1010],[i*95+18,1010]],'#9a9b8c',2);}for(const o of graph.objects)drawObject(c,o,p,t);}
