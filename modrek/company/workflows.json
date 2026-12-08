@@ -1,0 +1,96 @@
+{
+  "Graphic Design": {
+    "roles": [
+      "strategist",
+      "creative-director",
+      "art-director",
+      "brand-designer",
+      "graphic-designer",
+      "illustrator"
+    ],
+    "checks": [
+      "مطابقة الموجز والمقاسات",
+      "وضوح النص والتباين",
+      "أصالة الأصول وحقوقها",
+      "مراجعة الملفات القابلة للتحرير"
+    ]
+  },
+  "Motion Graphics": {
+    "roles": [
+      "strategist",
+      "creative-director",
+      "art-director",
+      "illustrator",
+      "motion-2d",
+      "motion-3d",
+      "vfx",
+      "editor"
+    ],
+    "checks": [
+      "مطابقة السيناريو واللقطات",
+      "تزامن الصوت والحركة",
+      "دقة ومدة ومعدل الإطارات",
+      "فحص التصدير والحقوق"
+    ]
+  },
+  "3D Production": {
+    "roles": [
+      "creative-director",
+      "art-director",
+      "modeler",
+      "environment",
+      "character",
+      "motion-3d"
+    ],
+    "checks": [
+      "المقياس والهندسة",
+      "الخامات والإضاءة",
+      "اختبار المجسم أو الرندر",
+      "حقوق الأصول"
+    ]
+  },
+  "Video Production": {
+    "roles": [
+      "strategist",
+      "creative-director",
+      "art-director",
+      "editor",
+      "vfx"
+    ],
+    "checks": [
+      "تزامن الصوت والفيديو",
+      "جودة المونتاج والألوان",
+      "اختبار الملف النهائي",
+      "حقوق الموسيقى واللقطات"
+    ]
+  },
+  "Web Development": {
+    "roles": [
+      "technical-lead",
+      "uiux",
+      "frontend",
+      "backend"
+    ],
+    "checks": [
+      "الهاتف والحاسوب والمتصفحات",
+      "سرعة التحميل",
+      "سهولة الاستخدام والوصولية",
+      "الروابط والنماذج",
+      "الأمان والتحقق من المدخلات",
+      "SEO والبيانات الوصفية"
+    ]
+  },
+  "Mixed / Custom": {
+    "roles": [
+      "creative-director",
+      "technical-lead",
+      "strategist"
+    ],
+    "checks": [
+      "مطابقة النطاق",
+      "اختبارات وظيفية وبصرية حسب الخدمة",
+      "حقوق الأصول",
+      "مراجعة المخرجات والأدلة"
+    ]
+  }
+}

@@ -1,0 +1,2 @@
+# WATAD TECH Company OS — draft 1.0
+Open index.html in a modern browser for a local project management workspace. No install for administrative features. Optional WebLLM drafts require WebGPU, model download and network access; no provider keys embedded. The 20 roles, 20 Claude agent configs, templates and workflows are source files. No live independent agents, database, external design applications or publishing automation. Owner approval is required before deployment. The branch is in a public repository; do not store client secrets here.
