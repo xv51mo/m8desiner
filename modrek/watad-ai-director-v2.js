@@ -17,11 +17,53 @@ export function parseSceneJSON(raw){
 }
 function parse(raw){return parseSceneJSON(raw);}
 export function normalizeStory(raw){const a=parse(raw).scenes;if(!Array.isArray(a)||a.length<2||a.length>5)throw Error('السيناريو يحتاج 2–5 مشاهد.');return a.map((s,i)=>{const title=esc(s.title,55),text=esc(s.text,250),visual=esc(s.visual,180);if(!title||!text||!visual)throw Error('بيانات المشهد '+(i+1)+' ناقصة.');return {title,text,visual,mode:i};});}
-export function normalizeGraph(raw){const d=parse(raw);if(!Array.isArray(d.objects)||d.objects.length<3||d.objects.length>18)throw Error('المشهد يحتاج 3–18 عنصرًا.');const objects=d.objects.map((o,i)=>{if(!kinds.has(o.kind))throw Error('نوع عنصر غير معروف: '+String(o.kind));const points=Array.isArray(o.points)?o.points.slice(0,10).filter(p=>Array.isArray(p)&&p.length===2).map(p=>[num(p[0],50,0,100),num(p[1],50,0,100)]):[];if(['line','arrow','pipe','polygon'].includes(o.kind)&&points.length<(o.kind==='polygon'?3:2))throw Error('المسار '+(i+1)+' ناقص.');return {kind:o.kind,x:num(o.x,50,0,100),y:num(o.y,50,0,100),w:num(o.w,20,1,100),h:num(o.h,20,1,100),points,color:Object.hasOwn(colors,o.color)?colors[o.color]:colors.teal,text:esc(o.text,45),motion:motions.has(o.motion)?o.motion:'none',dx:num(o.dx,0,-50,50),dy:num(o.dy,0,-50,50),start:num(o.start,0,0,.85)};});if(objects.filter(o=>o.kind!=='label').length<3||!objects.some(o=>o.kind!=='label'&&o.motion!=='none'))throw Error('المشهد يحتاج عناصر مرئية متحركة، لا نصوص فقط.');return {background:Object.hasOwn(backgrounds,d.background)?d.background:'studio',objects};}
+const aliases={rectangle:'rect',box:'rect',square:'rect',cylinder:'tank',container:'tank',tube:'pipe',hose:'pipe',waterdrop:'drop',droplet:'drop',human:'person',worker:'person',engineer:'person',house:'building',cog:'gear',cogwheel:'gear',text:'label',oval:'ellipse',triangle:'polygon',ball:'circle'};
+function kindOf(v){const k=String(v??'').toLowerCase().trim().replace(/[\s_-]/g,'');return aliases[k]||k;}
+function asList(d){
+ if(Array.isArray(d))return d;
+ if(!d||typeof d!=='object')return [];
+ for(const k of ['objects','elements','shapes','items','layers','components']){if(Array.isArray(d[k]))return d[k];if(d[k]&&typeof d[k]==='object')return Object.values(d[k]);}
+ if(d.scene)return asList(d.scene);
+ if(d.kind||d.type||d.shape)return [d];
+ return [];
+}
+function parseRows(raw){const objects=[];let background='studio';for(const row of String(raw).split(/\r?\n/)){const t=row.trim().replace(/^(?:[-*]|\d+[.)])\s*/,'').replace(/^["']|["']$/g,'').split(/[\s,|;]+/);if(t[0]?.toLowerCase()==='background'){if(Object.hasOwn(backgrounds,t[1]))background=t[1];continue;}const kind=kindOf(t[0]);if(!kinds.has(kind)||t.length<7)continue;const [x,y,w,h]=t.slice(1,5).map(Number);if(![x,y,w,h].every(Number.isFinite))continue;objects.push({kind,x,y,w,h,color:t[5],motion:t[6],dx:Number(t[7]||0),dy:Number(t[8]||0),start:0});}return {background,objects};}
+export function normalizeGraph(raw){
+ let d;try{d=parse(raw);}catch{d=parseRows(raw);}
+ let list=asList(d);if(!list.length&&typeof raw==='string'){const rows=parseRows(raw);if(rows.objects.length){d=rows;list=rows.objects;}}
+ const objects=[];for(const input of list.slice(0,24)){if(!input||typeof input!=='object')continue;const o=Array.isArray(input)?{kind:input[0],x:input[1],y:input[2],w:input[3],h:input[4],color:input[5],motion:input[6]}:input;const kind=kindOf(o.kind??o.type??o.shape);if(!kinds.has(kind))continue;
+ const x=num(o.x??o.cx??o.position?.x,50,0,100),y=num(o.y??o.cy??o.position?.y,50,0,100),w=num(o.w??o.width??o.size,20,1,100),h=num(o.h??o.height??o.size,20,1,100);
+ let points=Array.isArray(o.points)?o.points.slice(0,10).map(p=>Array.isArray(p)?p:[p?.x,p?.y]).filter(p=>p.length===2&&p.every(v=>v!==undefined&&Number.isFinite(Number(v)))).map(p=>[num(p[0],50,0,100),num(p[1],50,0,100)]):[];
+ if(['line','arrow','pipe'].includes(kind)&&points.length<2)points=[[num(x-w/2,0,0,100),num(y-h/2,0,0,100)],[num(x+w/2,0,0,100),num(y+h/2,0,0,100)]];
+ if(kind==='polygon'&&points.length<3)points=[[x,y-h/2],[x-w/2,y+h/2],[x+w/2,y+h/2]].map(p=>p.map(v=>num(v,50,0,100)));
+ const color=String(o.color??o.fill??'teal').toLowerCase(),motion=String(o.motion??o.animation??'none').toLowerCase();
+ objects.push({kind,x,y,w,h,points,color:Object.hasOwn(colors,color)?colors[color]:/^#[0-9a-f]{6}$/i.test(color)?color:colors.teal,text:esc(o.text??o.label,45),motion:motions.has(motion)?motion:'none',dx:num(o.dx,0,-50,50),dy:num(o.dy,0,-50,50),start:num(o.start,0,0,.85)});
+ }
+ const visual=objects.filter(o=>o.kind!=='label');if(!visual.length)throw Error('لم يرجع النموذج عناصر رسم مفهومة.');
+ if(!visual.some(o=>o.motion!=='none'))visual[0].motion=['gear','wheel'].includes(visual[0].kind)?'spin':['line','arrow','pipe'].includes(visual[0].kind)?'flow':'pulse';
+ return {background:Object.hasOwn(backgrounds,d?.background)?d.background:'studio',objects:objects.slice(0,18),limited:visual.length<3};
+}
 const storySystem='You are an animation director. Write a factual short educational video in Iraqi Arabic. Return valid JSON only: {"scenes":[{"title":"Arabic short title","text":"Iraqi Arabic narration, 15-25 words","visual":"English specific objects and physical action to animate"}]}. Exactly 3 scenes, distinct steps, avoid invented facts. No markdown.';
-const graphSystem='Design ONE illustrated 2D animation shot as JSON only. Canvas normalized 0..100; x,y are centers, w,h sizes. Return {"background":"workshop","objects":[{"kind":"rect","x":50,"y":60,"w":40,"h":20,"color":"yellow","motion":"appear","start":0}]}. Draw the actual subject using overlapping shapes, not a list or infographic. Kinds: rect,circle,ellipse,gear,wheel,tank,person,building,tree,cloud,drop,sun,label,line,arrow,pipe,polygon. For line,arrow,pipe,polygon give "points":[[x,y],[x,y],...]. Label uses text. Colors yellow,teal,blue,red,gray,dark,cream,green,brown,white. Motion none,appear,slide,spin,pulse,flow,rise,fall; slide uses dx,dy; start is fraction 0..0.8. Background workshop,outdoor,cutaway,lab,space,studio. Use 4-6 objects, at least 2 visibly moving parts. Keep the JSON compact. No markdown.';
-async function fromModel(ai,prompt,system,maxTokens,progress,validator){let last;for(let n=0;n<3;n++){try{return validator(await ai(prompt+(n?'\nPrevious output was invalid: '+String(last?.message||'').slice(0,100)+'. Return one complete JSON object only. Use fewer objects and shorter strings. No markdown.':''),{system,json:true,maxTokens,progress,history:[],kind:'general'}));}catch(e){last=e;if(n<2)progress('إعادة توليد بيانات المشهد بصيغة أبسط…');}}throw last;}
-export async function directIdea(idea,{ai,progress=()=>{}}){const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');progress('كتابة السيناريو…');const scenes=await fromModel(ai,topic,storySystem,650,progress,normalizeStory);for(let i=0;i<scenes.length;i++){progress('تصميم المشهد '+(i+1)+' / '+scenes.length);scenes[i].graph=await fromModel(ai,'Topic: '+topic+'\nShot: '+scenes[i].visual+'\nNarration: '+scenes[i].text,graphSystem,1150,progress,normalizeGraph);}return scenes;}
+const graphSystem='You draw ONE 2D animation scene using short text rows. No JSON, no explanations. First row: background outdoor (or workshop, cutaway, lab, space, studio). Each following row is: kind x y width height color motion. Coordinates 0-100, center position. Allowed kinds rect circle ellipse gear wheel tank person building tree cloud drop sun line arrow pipe polygon. Colors yellow teal blue red gray dark cream green brown white. Motions none appear slide spin pulse flow rise fall. Example of format ONLY: background workshop\ngear 35 40 20 20 gray spin\nwheel 60 40 20 20 yellow spin\nrect 50 70 60 12 blue none\nDraw the requested subject with 4-7 meaningful objects, not the example unless relevant. Return rows only.';
+async function fromModel(ai,prompt,system,maxTokens,progress,validator,json=true){let last;for(let n=0;n<3;n++){try{const answer=await ai(prompt+(n?'\nReturn the required format only. Keep it short.':''),{system,json,maxTokens,progress,history:[],kind:'general'});return validator(answer);}catch(e){last=e;if(n<2)progress('إعادة المحاولة بصيغة أبسط…');}}throw last;}
+const catalog=[
+ ['cloud',/cloud|سحاب|غيوم|غيم/i,'white','pulse',50,20,38,17],
+ ['sun',/sun\b|شمس/i,'yellow','pulse',78,13,15,15],
+ ['drop',/rain|droplet|water drop|مطر|قطرات/i,'blue','fall',50,48,9,16],
+ ['tree',/tree|forest|شجر|غاب/i,'green','pulse',23,66,24,35],
+ ['gear',/gear|cog|ترس|تروس|مسنن/i,'gray','spin',40,45,23,23],
+ ['wheel',/wheel|tyre|tire|عجلة|عجلات|إطار/i,'dark','spin',67,70,23,23],
+ ['tank',/tank|reservoir|vessel|خزان|صهريج/i,'blue','pulse',35,51,30,43],
+ ['pipe',/pipe|tube|hose|أنبوب|انبوب|انابيب|أنابيب/i,'teal','flow',60,48,38,18],
+ ['building',/building|house|factory|مبنى|منزل|مصنع/i,'gray','appear',53,62,38,44],
+ ['person',/person|worker|engineer|إنسان|انسان|عامل|مهندس/i,'yellow','appear',20,64,18,30],
+ ['rect',/panel|battery|piston|لوح|بطارية|مكبس/i,'blue','slide',56,50,33,24]
+];
+function semanticFallback(visual){const found=catalog.filter(x=>x[1].test(visual));if(!found.length)throw Error('النموذج لم يصمم رسومات مفهومة لهذا المشهد.');const objects=found.map(([kind,re,color,motion,x,y,w,h])=>({kind,x,y,w,h,color,motion,dx:12}));return {...normalizeGraph({background:/cloud|rain|sun|tree|مطر|شمس|سحاب/i.test(visual)?'outdoor':'workshop',objects}),limited:true,semanticFallback:true};}
+export async function directIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{}}){const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');let scenes;if(draft?.topic===topic&&Array.isArray(draft.scenes)&&draft.scenes.length>=2){scenes=draft.scenes;}else{progress('كتابة السيناريو…');scenes=await fromModel(ai,topic,storySystem,800,progress,normalizeStory);onDraft({topic,scenes});}
+ for(let i=0;i<scenes.length;i++){if(scenes[i].graph&&!scenes[i].graph.limited)continue;progress('تصميم المشهد '+(i+1)+' / '+scenes.length);const prompt='Topic: '+topic+'\nShot: '+scenes[i].visual+'\nNarration: '+scenes[i].text;try{let best=null;for(let attempt=0;attempt<2;attempt++){try{const raw=await ai(prompt+(attempt?'\nDraw several relevant objects in separate rows.':''),{system:graphSystem,json:false,maxTokens:420,progress,history:[],kind:'general'});const g=normalizeGraph(raw);if(!best||g.objects.length>best.objects.length)best=g;if(!g.limited)break;}catch{}}if(best)scenes[i].graph=best;else scenes[i].graph=semanticFallback(scenes[i].visual);}catch(e){onDraft({topic,scenes});throw Error('المشهد '+(i+1)+': '+e.message+' السيناريو والمشاهد المكتملة محفوظة في الجلسة؛ اضغط اصنع الفيديو لإعادة المحاولة.');}onDraft({topic,scenes});}
+ return scenes;
+}
 const lerp=(a,b,t)=>a+(b-a)*t,clamp=v=>Math.max(0,Math.min(1,v)),ease=p=>{p=clamp(p);return p*p*(3-2*p)};
 function path(c,pts,close=false){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));if(close)c.closePath();}
 function fill(c,color){c.fillStyle=color;c.fill();c.strokeStyle='#263843';c.lineWidth=4;c.stroke();}
