@@ -1,5 +1,5 @@
 """Private-capability job API, not a shell or arbitrary code execution service."""
-import os, json, time, secrets, threading, tempfile, shutil, urllib.request, urllib.error, re, traceback
+import os, json, time, secrets, threading, tempfile, shutil, urllib.request, urllib.error, re, traceback, zipfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
@@ -100,6 +100,21 @@ def pipeline(job,password):
             if kind in {"video3d","model"}:
                 event(job,"مصمم المجسمات: إنتاج هندسة ثلاثية الأبعاد")
                 model=normalize_model(ask(password,"modeler",context,'Create coherent original 3D model using 5-10 geometric components, actual positions and scales. {"name":"...","background":"#16252d","parts":[{"kind":"box|sphere|cylinder|cone|torus","name":"component","position":[0,0,0],"size":[2,1,1],"rotation":[0,0,0],"color":"#ffffff","motion":"none|spin|float|slide","axis":"x|y|z"}]}. y is vertical. For vehicles place wheels at realistic corners. Output compact JSON.',1200))
+                if kind=="video3d":
+                    event(job,"مصمم التحريك الثلاثي: ضبط حركة الأجزاء والكاميرا")
+                    try:
+                        animation=ask(password,"motion-3d",brief+"\nModel: "+json.dumps(model,ensure_ascii=False)[:1900],'{"moves":[{"part":0,"motion":"spin|float|slide|none","axis":"x|y|z"}],"cameras":["orbit","side","close"]}. Choose ONLY meaningful movement for actual components, and static where appropriate. Part index is zero-based.',380)
+                        for move in animation.get("moves",[])[:24]:
+                            idx=move.get("part")
+                            if type(idx) is int and 0<=idx<len(model["parts"]) and move.get("motion") in {"spin","float","slide","none"}:
+                                model["parts"][idx]["motion"]=move["motion"]
+                                if move.get("axis") in {"x","y","z"}:model["parts"][idx]["axis"]=move["axis"]
+                        for shot,cam in zip(scenes,animation.get("cameras",[])):
+                            if cam in {"orbit","front","side","close","top"}:shot["camera"]=cam
+                        write(folder,"storyboard.json",json.dumps(scenes,ensure_ascii=False,indent=2))
+                        write(folder,"animation-plan.json",json.dumps(animation,ensure_ascii=False,indent=2))
+                    except Exception as exc:
+                        event(job,"تعذر ضبط الحركة المستقل؛ تُستخدم حركة الهندسة المعتمدة: "+s(str(exc),120))
                 write(folder,"model.json",json.dumps(model,ensure_ascii=False,indent=2))
                 stage=Scene3D(model);stage.export_glb(folder/"model.glb");stage.render(0,.3).save(folder/"preview.jpg",quality=93)
             if kind=="model":
@@ -153,6 +168,9 @@ def pipeline(job,password):
             write(folder,"quality-review.json",json.dumps(qa,ensure_ascii=False,indent=2))
         except Exception as exc:
             job["limits"].append("المراجعة النصية المستقلة تعذرت: "+s(str(exc),150))
+        with zipfile.ZipFile(folder/"watad-project.zip","w",zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+            for f in folder.iterdir():
+                if f.is_file() and f.name!="watad-project.zip":z.write(f,f.name)
         job["status"]="review";event(job,"العبد: المخرجات للمراجعة والاعتماد")
     except Exception as exc:
         job["status"]="blocked";job["summary"]="تعذر إكمال المشروع: "+s(str(exc),350);event(job,job["summary"])
