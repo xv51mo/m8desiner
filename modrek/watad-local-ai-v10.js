@@ -40,13 +40,14 @@ export async function localAnswer(text,{history=[],file=null,project=false,kind=
   await llm.resetChat();
   progress("النموذج المحلي يكتب الرد…");
   const request={messages,temperature:project?0.1:0.25,top_p:0.9,max_tokens:maxTokens?Math.max(64,Math.min(1400,maxTokens)):project?1150:kind==="code"?850:250,frequency_penalty:0.15,stream:true};
-  if(project||json)request.response_format={type:"json_object"};
+  // Generate JSON as ordinary text; avoid WebLLM grammar matcher initialization on Safari.
+  if(project||json){request.temperature=0.1;request.frequency_penalty=0;delete request.response_format;}
   let answer="",reason="";
   for await(const chunk of await llm.chat.completions.create(request)){
    const c=chunk.choices?.[0];answer+=c?.delta?.content||"";reason=c?.finish_reason||reason;onToken(answer);
   }
   if(!answer.trim())throw Error("النموذج لم يرجع جوابًا.");
-  if((project||json)&&reason==="length")throw Error("انقطع الناتج المنظم بسبب حد النموذج. اختصر الطلب.");
+  // The caller validates the complete JSON; a length stop can still contain a complete object.
   return answer.trim();
  }catch(e){throw Error("المحرك المحلي: "+(e?.message||String(e)));}finally{active=false;}
 }
