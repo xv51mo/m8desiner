@@ -127,19 +127,27 @@ def probe(path,expected):
     if not {"video","audio"}.issubset(types) or abs(dur-expected)>.45 or Path(path).stat().st_size<1000: raise RuntimeError("MP4 QA failed")
     run(["ffmpeg","-v","error","-threads","1","-i",str(path),"-f","null","-"],180)
     return {"duration":round(dur,2),"streams":sorted(types),"bytes":Path(path).stat().st_size,"decode":"passed"}
-def render_video(folder,scenes,wav,model=None,images=None,progress=lambda _:None):
+def render_video(folder,scenes,wav,model=None,images=None,motion_plans=None,progress=lambda _:None):
     folder=Path(folder);secs=duration(wav)
     if not 1<=secs<=MAX_SECONDS: raise ValueError(f"Free renderer requires 1–{MAX_SECONDS}s audio; got {secs:.1f}s")
     n=math.ceil(secs*FPS);weights=[max(1,len(o["text"].split())) for o in scenes];ends=np.cumsum(weights)/sum(weights)*secs
     stage=Scene3D(model) if model else None
     if stage: stage.export_glb(folder/"model.glb")
-    if not stage and (not images or len(images)!=len(scenes)): raise ValueError("Missing original scene images")
+    motion_stages=None;motion_qa=[]
+    if motion_plans is not None:
+        from motion2d import MotionScene
+        if len(motion_plans)!=len(scenes):raise ValueError("Missing motion scenes")
+        motion_stages=[MotionScene(p) for p in motion_plans]
+        for i,st in enumerate(motion_stages):
+            start=0 if i==0 else ends[i-1];motion_qa.append(st.verify(float(ends[i]-start)))
+    if not stage and not motion_stages and (not images or len(images)!=len(scenes)): raise ValueError("Missing original scene images")
     frames=folder/"frames";frames.mkdir(exist_ok=True)
     seen=set()
     try:
         for k in range(n):
             t=k/FPS;idx=min(len(scenes)-1,int(np.searchsorted(ends,t,side="right")));start=0 if idx==0 else ends[idx-1];p=max(0,min(1,(t-start)/(ends[idx]-start)));shot=scenes[idx]
             if stage: im=stage.render(t,p,shot["camera"])
+            elif motion_stages: im=motion_stages[idx].render(p,t-start)
             else:
                 source=images[idx];scale=max(W/source.width,H/source.height)*(1+.06*p);w,h=round(source.width*scale),round(source.height*scale);im=source.resize((w,h),Image.Resampling.BILINEAR).crop(((w-W)//2,(h-H)//2,(w+W)//2,(h+H)//2))
             words=shot["text"].split();a=(min(len(words)-1,int(p*len(words)))//5)*5
@@ -151,5 +159,7 @@ def render_video(folder,scenes,wav,model=None,images=None,progress=lambda _:None
         dest=folder/"video.mp4";progress("المونتير: دمج التعليق والصورة باستخدام FFmpeg")
         run(["ffmpeg","-y","-loglevel","error","-threads","1","-framerate",str(FPS),"-i",str(frames/"%05d.jpg"),"-i",str(wav),"-t",str(secs),"-c:v","libx264","-preset","ultrafast","-threads","1","-pix_fmt","yuv420p","-c:a","aac","-b:a","96k","-movflags","+faststart",str(dest)],420)
         progress("مسؤول الجودة: فك ترميز الملف وفحص المسارات والمدة")
-        return probe(dest,secs)
+        qa=probe(dest,secs)
+        if motion_qa:qa["layer_motion"]=motion_qa
+        return qa
     finally: shutil.rmtree(frames,ignore_errors=True)

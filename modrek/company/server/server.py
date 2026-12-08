@@ -92,7 +92,7 @@ def pipeline(job,password):
         write(folder,"project-plan.json",json.dumps(plan,ensure_ascii=False,indent=2))
         context=brief+"\nProject plan: "+json.dumps(plan,ensure_ascii=False)[:900]
         if kind in {"video","video3d","model"}:
-            model=None;images=None
+            model=None;images=None;motion_plans=None
             if kind!="model":
                 event(job,"المدير الإبداعي: كتابة سيناريو قصير مناسب للتعليق")
                 raw=ask(password,"creative-director",context,'{"scenes":[{"title":"Arabic title","text":"Arabic narration 8-13 words","visual":"precise English composition for an original illustration","camera":"orbit|front|side|close|top"}]}. Exactly 3 different shots. Total narration maximum 35 words. Do not invent claims.',850)
@@ -121,18 +121,36 @@ def pipeline(job,password):
                 report(job,"تم إنشاء نموذج GLB هندسي قابل للفتح في برامج 3D.",["هندسة أولية؛ ليست نمذجة فنية عالية التفاصيل."],[{"name":"GLB signature and preview","status":"pass"}])
             else:
                 if kind=="video":
-                    images=[]
+                    from motion2d import norm
+                    motion_plans=[]
                     for i,shot in enumerate(scenes):
-                        event(job,f"الرسام: توليد مشهد {i+1}/{len(scenes)}")
-                        images.append(artifact_image(password,"Original portrait educational or commercial illustration, professional composition, no text or watermark. "+shot["visual"]+". Brief: "+brief[:400],folder,f"illustration-{i+1}.jpg"))
+                        event(job,f"مصمم التحريك الثنائي: بناء طبقات المشهد {i+1}/{len(scenes)}")
+                        prompt=brief[:650]+"\nScene: "+json.dumps(shot,ensure_ascii=False)+"\nPrevious layer concepts: "+json.dumps([[l["name"] for l in p["layers"]] for p in motion_plans],ensure_ascii=False)[:400]
+                        contract='Create an original explanatory motion graphic or commercial scene using 7-14 compact rows of real objects. Coordinates 0-1000 horizontal, 0-1400 vertical, object center x,y, width,height. Build complete scene using multiple objects, foreground, background, meaningful separate moving machine parts or visual elements. JSON {"background":"cream","layers":[["ground","rect",500,1050,900,200,"brown","still",0,0,2,0],["wheel","gear",350,900,180,180,"gray","spin",0,0,2,0],["moving object","round",600,650,180,140,"teal","loop",100,0,2,0]]}. Columns name,shape,x,y,w,h,color,motion,dx,dy,period seconds,delay 0-0.8 fraction. Shapes rect round circle ellipse triangle line arrow gear drop cloud person wave. Colors hex or cream ink teal amber red blue white gray green yellow brown black. Motion still,slide,loop,rise,spin,pulse,reveal,swing,flow. For flow/rise provide meaningful signed dx dy. At least 2 distinct visible moving layers, purposeful action rather than camera movement. Use different compositions per scene. No text or watermark. Keep all shapes in safe canvas. Return JSON only.'
+                        failure=None
+                        for attempt in range(2):
+                            try:
+                                raw=ask(password,"motion-2d",prompt+("\nFix prior failure: "+str(failure)[:120] if attempt else ""),contract,1200)
+                                plan=norm(raw)
+                                from motion2d import MotionScene
+                                MotionScene(plan).verify()
+                                motion_plans.append(plan)
+                                write(folder,f"motion-scene-{i+1}.json",json.dumps(plan,ensure_ascii=False,indent=2))
+                                break
+                            except Exception as exc:
+                                failure=exc
+                                if re.search(r"HTTP (401|429|503)|quota",str(exc),re.I):raise
+                        else:raise ValueError(f"Motion scene {i+1} could not produce valid moving layers: {failure}")
+                    event(job,"تم بناء طبقات متحركة؛ لا استخدام لصور ثابتة كبديل")
                 event(job,"المونتير: توليد صوت Fenrir")
                 voice,mime=call("/",{"text":" ".join(x["text"] for x in scenes)},password,160)
                 if voice[:4]!=b"RIFF" or voice[8:12]!=b"WAVE":raise ValueError("Fenrir did not return valid WAV")
                 write(folder,"narration.wav",voice)
                 event(job,"مصمم التحريك: بدء الرندر الفعلي على الخادم")
-                qa=render_video(folder,scenes,folder/"narration.wav",model=model,images=images,progress=lambda msg:event(job,msg))
-                report(job,"تم إنتاج فيديو MP4 وفك ترميزه وفحص مساري الصوت والصورة.",["480×854، 12fps لتناسب الخادم المجاني.","3D هندسي مبسط وليس Blender سينمائي." if model else "مشاهد مرسومة أصلية بحركة كاميرا؛ ليست تحريك شخصيات مستقلًا.","مزامنة الترجمة تقديرية؛ فحص المظهر والدقة الفنية يدوي."])
+                qa=render_video(folder,scenes,folder/"narration.wav",model=model,images=images,motion_plans=motion_plans,progress=lambda msg:event(job,msg))
+                report(job,"تم إنتاج فيديو MP4 وفك ترميزه وفحص مساري الصوت والصورة.",["480×854، 12fps لتناسب الخادم المجاني.","3D هندسي مبسط وليس Blender سينمائي." if model else "تحريك 2D مستقل لطبقات هندسية؛ ليس تحريك شخصيات سينمائيًا أو رسومًا يدوية عالية التفاصيل.","مزامنة الترجمة تقديرية؛ فحص المظهر والدقة الفنية يدوي."])
                 job["checks"]=[{"name":"فك ترميز MP4 ووجود المسارات والمدة","status":"pass","detail":qa}]
+                if motion_plans:job["checks"].append({"name":"حركة عناصر المشهد مستقلة عن الكاميرا","status":"pass","detail":qa["layer_motion"]})
         elif kind=="design":
             event(job,"المدير الفني: تكوين التصميم")
             p=ask(password,"art-director",context,'{"prompt":"precise English artwork prompt for brief, style, layout, composition; no watermark","description":"Arabic description"}',550)
