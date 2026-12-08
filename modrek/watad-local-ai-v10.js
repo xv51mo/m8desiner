@@ -32,21 +32,21 @@ async function load(onProgress,kind){
  })();
  try{return await pending;}catch(e){engine=null;selected="";throw e;}finally{pending=null;}
 }
-export async function localAnswer(text,{history=[],file=null,project=false,kind="general",progress=()=>{},onToken=()=>{}}={}){
+export async function localAnswer(text,{history=[],file=null,project=false,kind="general",progress=()=>{},onToken=()=>{},system=null,json=false,maxTokens=null}={}){
  if(active)throw Error("المساعد ينفذ طلبًا آخر.");
- const messages=makeMessages(text,history,file,project,kind);
+ const messages=makeMessages(text,history,file,project,kind);if(typeof system==="string"&&system.trim())messages[0].content=system;
  active=true;try{
   const llm=await load(progress,kind);
   await llm.resetChat();
   progress("النموذج المحلي يكتب الرد…");
-  const request={messages,temperature:project?0.1:0.25,top_p:0.9,max_tokens:project?1150:kind==="code"?850:250,frequency_penalty:0.15,stream:true};
-  if(project)request.response_format={type:"json_object"};
+  const request={messages,temperature:project?0.1:0.25,top_p:0.9,max_tokens:maxTokens?Math.max(64,Math.min(1400,maxTokens)):project?1150:kind==="code"?850:250,frequency_penalty:0.15,stream:true};
+  if(project||json)request.response_format={type:"json_object"};
   let answer="",reason="";
   for await(const chunk of await llm.chat.completions.create(request)){
    const c=chunk.choices?.[0];answer+=c?.delta?.content||"";reason=c?.finish_reason||reason;onToken(answer);
   }
   if(!answer.trim())throw Error("النموذج لم يرجع جوابًا.");
-  if(project&&reason==="length")throw Error("المشروع أكبر من سياق النموذج المحلي. اطلب واجهة صغيرة بملف HTML واحد.");
+  if((project||json)&&reason==="length")throw Error("انقطع الناتج المنظم بسبب حد النموذج. اختصر الطلب.");
   return answer.trim();
  }catch(e){throw Error("المحرك المحلي: "+(e?.message||String(e)));}finally{active=false;}
 }
