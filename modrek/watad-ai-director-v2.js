@@ -77,18 +77,19 @@ export async function findScenePhoto(topic,scene,{fetcher=fetch,decode=decodePho
  }return null;
 }
 async function decodePhoto(blob){const url=URL.createObjectURL(blob);try{const image=await new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error('Image decode failed'));im.src=url;});const c=document.createElement('canvas'),scale=Math.min(1,900/Math.max(image.naturalWidth,image.naturalHeight));c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));c.getContext('2d').drawImage(image,0,0,c.width,c.height);return c;}finally{URL.revokeObjectURL(url);}}
-export async function directIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{},photoFinder=findScenePhoto}){
+export async function directIdea(idea,{ai,progress=()=>{},draft=null,onDraft=()=>{},photoFinder=findScenePhoto,illustrate=null}){
  const topic=esc(idea,500);if(!topic)throw Error('اكتب فكرة الفيديو.');let scenes;
  if(draft?.topic===topic&&Array.isArray(draft.scenes)&&draft.scenes.length>=2){scenes=draft.scenes;}
  else{progress('كتابة السيناريو…');scenes=await fromModel(ai,topic,storySystem,800,progress,normalizeStory);onDraft({topic,scenes});}
  const used=new Set(scenes.map(s=>s.graph?.source).filter(Boolean));
  for(let i=0;i<scenes.length;i++){
- const scene=scenes[i];if(scene.graph&&!scene.graph.missing)continue;
+ const scene=scenes[i];if(scene.graph&&!scene.graph.missing&&(!illustrate||!scene.graph.limited||scene.graph.generated))continue;
  progress('تصميم المشهد '+(i+1)+' / '+scenes.length);
  const prompt='Topic: '+topic+'\nShot: '+scene.visual+'\nNarration: '+scene.text;let best=null;
  try{const raw=await ai(prompt,{system:graphSystem,json:false,maxTokens:420,progress,history:[],kind:'general'});best=normalizeGraph(raw);}catch{}
  if(best&&!best.limited){scene.graph=best;}
  else{
+ if(illustrate){progress('FLUX · توليد رسم أصلي للمشهد '+(i+1)+'…');try{scene.graph=await illustrate(topic,scene);onDraft({topic,scenes});continue;}catch(e){scene.visualError=String(e.message||e).slice(0,220);}}
  const semantic=semanticFallback([scene.visual,scene.title,scene.text,topic].join(' '));
  if(semantic&&semantic.objects.length>=3){scene.graph=semantic;}
  else{progress('البحث عن مرجع مرئي مرخّص للمشهد '+(i+1)+'…');let photo=null;try{photo=await photoFinder(topic,scene,{used});}catch{}
@@ -121,4 +122,4 @@ function drawObject(c,o,p,t){const X=x=>40+x*6.4,Y=y=>175+y*8.8;const f=ease((p-
  case 'person':ellipse(c,0,-h*.33,w*.38,h*.28,'#d9a77f');rect(c,0,-h*.06,w*.48,h*.32,o.color);line(c,[[-w*.15,h*.1],[-w*.18,h*.45]],'#263843',12);line(c,[[w*.15,h*.1],[w*.18,h*.45]],'#263843',12);line(c,[[-w*.2,-h*.13],[-w*.45,h*.01]],'#263843',10);line(c,[[w*.2,-h*.13],[w*.43,-h*.22]],'#263843',10);rect(c,0,-h*.47,w*.47,h*.06,'#f4b548');break;
  case 'label':c.direction='rtl';c.textAlign='center';c.textBaseline='middle';c.font='700 22px Arial';rect(c,0,0,Math.min(280,Math.max(70,c.measureText(o.text).width+26)),39,'#fffdf2');c.fillStyle='#263843';c.fillText(o.text,0,0,255);break;
  }c.restore();}
-export function drawGraph(c,graph,p,t){if(graph.photo&&graph.image){c.fillStyle='#263843';c.fillRect(0,0,720,1280);const im=graph.image,scale=Math.min(640/im.width,780/im.height)*(1+.04*p),w=im.width*scale,h=im.height*scale;c.drawImage(im,(720-w)/2,175+(820-h)/2,w,h);c.fillStyle='#fffdf2';c.font='600 20px Arial';c.textAlign='center';c.fillText('Wikimedia Commons · '+graph.license,360,1040,660);return;}if(graph.missing){c.fillStyle='#263843';c.fillRect(0,0,720,1280);c.font='700 28px Arial';c.textAlign='center';c.direction='rtl';c.fillStyle='#fffdf2';c.fillText('لم يتوفر رسم لهذا المشهد',360,590,640);return;}const bg=backgrounds[graph.background]||backgrounds.studio,g=c.createLinearGradient(0,0,0,1050);g.addColorStop(0,bg[0]);g.addColorStop(1,bg[1]);c.fillStyle=g;c.fillRect(0,0,720,1280);c.fillStyle=bg[2];c.fillRect(0,910,720,370);if(graph.background==='cutaway'){for(let i=0;i<3;i++){c.fillStyle=['#d1a477','#ab805f','#8e6b58'][i];c.fillRect(0,600+i*150,720,150);}}else{line(c,[[0,910],[720,910]],'#263843',4);for(let i=0;i<9;i++)line(c,[[i*95-30,1010],[i*95+18,1010]],'#9a9b8c',2);}for(const o of graph.objects)drawObject(c,o,p,t);}
+export function drawGraph(c,graph,p,t){if(graph.photo&&graph.image){c.fillStyle='#263843';c.fillRect(0,0,720,1280);const im=graph.image,scale=Math.min(640/im.width,780/im.height)*(1+.04*p),w=im.width*scale,h=im.height*scale;c.drawImage(im,(720-w)/2,175+(820-h)/2,w,h);c.fillStyle='#fffdf2';c.font='600 20px Arial';c.textAlign='center';c.fillText(graph.generated?'رسم مولّد بالذكاء الاصطناعي':graph.source?'Wikimedia Commons · '+graph.license:graph.license,360,1040,660);return;}if(graph.missing){c.fillStyle='#263843';c.fillRect(0,0,720,1280);c.font='700 28px Arial';c.textAlign='center';c.direction='rtl';c.fillStyle='#fffdf2';c.fillText('لم يتوفر رسم لهذا المشهد',360,590,640);return;}const bg=backgrounds[graph.background]||backgrounds.studio,g=c.createLinearGradient(0,0,0,1050);g.addColorStop(0,bg[0]);g.addColorStop(1,bg[1]);c.fillStyle=g;c.fillRect(0,0,720,1280);c.fillStyle=bg[2];c.fillRect(0,910,720,370);if(graph.background==='cutaway'){for(let i=0;i<3;i++){c.fillStyle=['#d1a477','#ab805f','#8e6b58'][i];c.fillRect(0,600+i*150,720,150);}}else{line(c,[[0,910],[720,910]],'#263843',4);for(let i=0;i<9;i++)line(c,[[i*95-30,1010],[i*95+18,1010]],'#9a9b8c',2);}for(const o of graph.objects)drawObject(c,o,p,t);}
