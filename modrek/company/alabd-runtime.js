@@ -23,14 +23,17 @@ export async function routeRequest(text,ai){
  const guess=classifyRequest(text);if(guess!=='unknown')return {kind:guess,name:str(text,75),goal:str(text,220),audience:'الجمهور المناسب للطلب'};
  try{const raw=await ai(str(text,1600),{system:'Classify the user request for a creative studio. JSON only: {"kind":"web|design|model|video|video3d|chat","name":"short Arabic title","goal":"goal","audience":"intended audience"}. Use chat for non-production questions. Do not invent details.',json:true,maxTokens:220});const j=jsonObject(raw);return {kind:['web','design','model','video','video3d','chat'].includes(j.kind)?j.kind:'chat',name:str(j.name,75)||str(text,75),goal:str(j.goal,220)||str(text,220),audience:str(j.audience,120)||'الجمهور المناسب للطلب'};}catch{return {kind:'chat',name:str(text,75),goal:str(text,220),audience:''};}
 }
-export async function connectAI(password,{progress=()=>{}}={}){
- let cloud=null,cloudError='';if(password){try{await cloudReady();cloud=cloudWriter(password);}catch(e){cloudError=e.message;}}
- if(!cloud)progress('العبد: المحرك السحابي غير متاح؛ محاولة محرك النص المحلي فقط.');
- const ai=async(prompt,opts={})=>{
- if(cloud){try{return await cloud(prompt,opts);}catch(e){if(!/502|503|No storyboard|Failed to fetch|Load failed|لم يرجع Llama/i.test(e.message))throw e;cloudError=e.message;cloud=null;progress('العبد: تعذر محرك النص السحابي؛ تحويل النص إلى المحرك المحلي.');}}
- return localAnswer(str(prompt,3600),{...opts,maxTokens:Math.min(opts.maxTokens||800,950)});
- };
- return {ai,cloudError};
+export async function connectAI(password,{progress=()=>{},ready=cloudReady,writer=cloudWriter}={}){
+ if(!password||!password.trim())throw Error('أدخل رمز وتد الحالي من زر الرمز لتشغيل الموظفين.');
+ progress('العبد: أفحص اتصال الخادم…');
+ await ready();
+ const cloud=writer(password);
+ // Verify authenticated inference before starting a multi-role job.
+ progress('العبد: أختبر استجابة الذكاء السحابي…');
+ try{const answer=await cloud('Reply OK only.',{system:'Return OK only.',maxTokens:100});if(!String(answer||'').trim())throw Error('رد فارغ من نموذج النص.');}
+ catch(e){throw Error('فشل اختبار الذكاء السحابي: '+String(e.message||e)+'؛ لم أحمّل Qwen ولم أبدأ تكليف الموظفين.');}
+ progress('العبد: الاتصال بالذكاء السحابي ناجح، أبدأ تنفيذ الطلب.');
+ return {ai:cloud,cloudError:''};
 }
 async function voiceAudio(text,password){if(!password)throw Error('التعليق الصوتي يحتاج رمز وتد الحالي.');if(!text||text.length>1500)throw Error('نص التعليق غير صالح أو يتجاوز حد الخادم.');const res=await fetch(BASE+'/',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password},body:JSON.stringify({text}),signal:AbortSignal.timeout(180000)});if(!res.ok)throw Error('صوت Fenrir: '+res.status+' — '+(await res.text()).slice(0,150));const blob=await res.blob(),bytes=await blob.arrayBuffer();if(bytes.byteLength<44||new DataView(bytes).getUint32(0)!==0x52494646||new DataView(bytes).getUint32(8)!==0x57415645)throw Error('لم يرجع الخادم صوت WAV صالحًا.');const AC=globalThis.AudioContext||globalThis.webkitAudioContext;if(!AC)throw Error('Web Audio غير متاح.');const ac=new AC();try{const decoded=await ac.decodeAudioData(bytes);if(!Number.isFinite(decoded.duration)||decoded.duration<1||decoded.duration>120)throw Error('مدة الصوت غير صالحة.');return {blob,decoded};}finally{await ac.close().catch(()=>{});}}
 const blobOf=(canvas,type='image/png')=>new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('تعذر إنشاء الصورة')),type));
