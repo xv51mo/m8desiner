@@ -1,0 +1,91 @@
+import {runCompany,jsonObject} from './execution-runtime.js?v=11';
+import {directIdea,drawGraph} from '../watad-ai-director-v2.js?v=24';
+import {makeTimeline,sceneAt} from '../watad-animation-v1.js';
+import {cloudWriter,cloudReady,sceneIllustrator} from '../watad-cloud-animation-v1.js?v=25';
+import {localAnswer,releaseLocal} from '../watad-local-ai-v10.js?v=23';
+const BASE='https://modrek-fenrir.mohamaddoured.workers.dev';
+const str=(v,n=1000)=>String(v??'').trim().slice(0,n);
+const guard=signal=>{if(signal?.aborted)throw Error('أوقف المستخدم التنفيذ.');};
+export function classifyRequest(text){
+ const q=str(text,2000);
+ const video=/فيديو|فديو|فيدو|موشن|تحريك|انيميشن|أنيميشن|انميشن|ريلز?|مونتاج|motion|animation|video|reel|commercial clip|مشهد متحرك/i.test(q);
+ const three=/ثلاثي|ثري دي|3\s*d|cgi|مجسم|مجسّم|blender/i.test(q);
+ if(video)return three?'video3d':'video';
+ if(/موقع|تطبيق|منصة|منصه|برمج|لوحة تحكم|صفحة هبوط|website|web app|landing page|dashboard|html|react|saas/i.test(q))return 'web';
+ if(three)return 'model';
+ if(/شعار|لوجو|لوغو|هوية|هويه|بوستر|ملصق|غلاف|تصميم|صمم|صورة|صوره|اعلان|إعلان|logo|poster|brand|graphic|illustration|image/i.test(q))return 'design';
+ if(/^(هلو|هلا|مرحبا|السلام عليكم|شلونك|شونك|هاي|hello|hi)[!؟?. ]*$/i.test(q))return 'chat';
+ return 'unknown';
+}
+export const paths={web:'Web Development',design:'Graphic Design',model:'3D Production',video:'Motion Graphics',video3d:'3D Production'};
+export async function routeRequest(text,ai){
+ const guess=classifyRequest(text);if(guess!=='unknown')return {kind:guess,name:str(text,75),goal:str(text,220),audience:'الجمهور المناسب للطلب'};
+ try{const raw=await ai(str(text,1600),{system:'Classify the user request for a creative studio. JSON only: {"kind":"web|design|model|video|video3d|chat","name":"short Arabic title","goal":"goal","audience":"intended audience"}. Use chat for non-production questions. Do not invent details.',json:true,maxTokens:220});const j=jsonObject(raw);return {kind:['web','design','model','video','video3d','chat'].includes(j.kind)?j.kind:'chat',name:str(j.name,75)||str(text,75),goal:str(j.goal,220)||str(text,220),audience:str(j.audience,120)||'الجمهور المناسب للطلب'};}catch{return {kind:'chat',name:str(text,75),goal:str(text,220),audience:''};}
+}
+export async function connectAI(password,{progress=()=>{}}={}){
+ let cloud=null,cloudError='';if(password){try{await cloudReady();cloud=cloudWriter(password);}catch(e){cloudError=e.message;}}
+ if(!cloud)progress('العبد: المحرك السحابي غير متاح؛ محاولة محرك النص المحلي فقط.');
+ const ai=async(prompt,opts={})=>{
+ if(cloud){try{return await cloud(prompt,opts);}catch(e){if(!/502|503|No storyboard|Failed to fetch|Load failed|لم يرجع Llama/i.test(e.message))throw e;cloudError=e.message;cloud=null;progress('العبد: تعذر محرك النص السحابي؛ تحويل النص إلى المحرك المحلي.');}}
+ return localAnswer(str(prompt,3600),{...opts,maxTokens:Math.min(opts.maxTokens||800,950)});
+ };
+ return {ai,cloudError};
+}
+async function voiceAudio(text,password){if(!password)throw Error('التعليق الصوتي يحتاج رمز وتد الحالي.');if(!text||text.length>1500)throw Error('نص التعليق غير صالح أو يتجاوز حد الخادم.');const res=await fetch(BASE+'/',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password},body:JSON.stringify({text}),signal:AbortSignal.timeout(180000)});if(!res.ok)throw Error('صوت Fenrir: '+res.status+' — '+(await res.text()).slice(0,150));const blob=await res.blob(),bytes=await blob.arrayBuffer();if(bytes.byteLength<44||new DataView(bytes).getUint32(0)!==0x52494646||new DataView(bytes).getUint32(8)!==0x57415645)throw Error('لم يرجع الخادم صوت WAV صالحًا.');const AC=globalThis.AudioContext||globalThis.webkitAudioContext;if(!AC)throw Error('Web Audio غير متاح.');const ac=new AC();try{const decoded=await ac.decodeAudioData(bytes);if(!Number.isFinite(decoded.duration)||decoded.duration<1||decoded.duration>120)throw Error('مدة الصوت غير صالحة.');return {blob,decoded};}finally{await ac.close().catch(()=>{});}}
+const blobOf=(canvas,type='image/png')=>new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('تعذر إنشاء الصورة')),type));
+export function drawShot(ctx,canvas,scenes,spans,t){
+ const {i,p,local}=sceneAt(t,spans),s=scenes[i];ctx.save();ctx.setTransform(canvas.width/720,0,0,canvas.height/1280,0,0);
+ if(s.graph.photo&&s.graph.image){const im=s.graph.image;ctx.fillStyle='#0f1419';ctx.fillRect(0,0,720,1280);ctx.save();ctx.beginPath();ctx.rect(0,100,720,1010);ctx.clip();const z=Math.max(720/im.width,1010/im.height)*(1+0.07*p),w=im.width*z,h=im.height*z;ctx.drawImage(im,(720-w)/2+18*Math.sin(p*Math.PI),(1010-h)/2+100,w,h);ctx.restore();const g=ctx.createLinearGradient(0,840,0,1280);g.addColorStop(0,'rgba(15,20,25,0)');g.addColorStop(1,'rgba(15,20,25,1)');ctx.fillStyle=g;ctx.fillRect(0,840,720,440);}
+ else{drawGraph(ctx,s.graph,p,local);ctx.fillStyle='rgba(15,20,25,.90)';ctx.fillRect(0,1090,720,190);}
+ ctx.fillStyle='#0f1419';ctx.fillRect(0,0,720,100);ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 30px Arial';ctx.fillStyle='#f5f7fa';ctx.fillText(s.title,360,50,660);
+ const words=s.text.trim().split(/\s+/),at=Math.min(words.length-1,Math.floor(p*words.length)),first=Math.floor(at/5)*5;ctx.font='800 35px Arial';ctx.lineWidth=6;ctx.strokeStyle='#0f1419';const caption=words.slice(first,first+5).join(' ');ctx.strokeText(caption,360,1140,650);ctx.fillStyle='#fff';ctx.fillText(caption,360,1140,650);ctx.font='600 22px Arial';ctx.fillStyle='#00c2a8';ctx.fillText('@watad.tech',360,1242,620);ctx.restore();return i;
+}
+export function frameSchedule(duration,fps=30){if(!Number.isFinite(duration)||duration<=0||duration>120)throw Error('مدة الفيديو غير صالحة.');const n=Math.ceil(duration*fps-1e-8);return Array.from({length:n},(_,i)=>({t:i/fps,d:Math.min(1/fps,duration-i/fps)}));}
+export async function encodeMP4({canvas,draw,decoded,sceneCount,signal,progress=()=>{},media=null}){
+ if(!globalThis.VideoEncoder||!globalThis.AudioEncoder)throw Error('WebCodecs غير متاح في هذا المتصفح. استخدم Safari حديثًا أو Chrome/Edge على الكمبيوتر.');
+ const m=media||await import('https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/+esm'),fps=30,duration=decoded.duration,schedule=frameSchedule(duration,fps);let last;
+ for(const w of [720,480]){let out;try{guard(signal);canvas.width=w;canvas.height=Math.round(w*16/9/2)*2;out=new m.Output({format:new m.Mp4OutputFormat({fastStart:'in-memory'}),target:new m.BufferTarget()});const v=new m.CanvasSource(canvas,{codec:'avc',bitrate:w===720?2600000:1500000}),a=new m.AudioBufferSource({codec:'aac',bitrate:128000});out.addVideoTrack(v,{frameRate:fps});out.addAudioTrack(a);await out.start();
+ const audioTask=(async()=>{await a.add(decoded);a.close();})();audioTask.catch(()=>{});const seen=new Set();for(let i=0;i<schedule.length;i++){guard(signal);if(document.hidden)throw Error('أبقِ الصفحة مفتوحة أثناء الرندر.');const {t,d}=schedule[i];seen.add(await draw(t));await v.add(t,d,{keyFrame:i%fps===0});if(i%20===0){progress('المونتير: تصدير '+w+'p · '+Math.round(i/schedule.length*100)+'%');await new Promise(r=>setTimeout(r,0));}}
+ if(seen.size!==sceneCount)throw Error('مشهد مفقود في الرندر.');v.close();await audioTask;await out.finalize();if(!out.target.buffer?.byteLength)throw Error('ملف MP4 فارغ.');const blob=new Blob([out.target.buffer],{type:'video/mp4'}),input=new m.Input({source:new m.BlobSource(blob),formats:m.ALL_FORMATS});let frames=0,end=0,audioEnd=0;try{const vt=await input.getPrimaryVideoTrack(),at=await input.getPrimaryAudioTrack();if(!vt||!at)throw Error('مسار صوت أو صورة مفقود.');for await(const p of new m.EncodedPacketSink(vt).packets()){frames++;end=Math.max(end,p.timestamp+p.duration);}audioEnd=await at.computeDuration();if(frames!==schedule.length||Math.abs(end-duration)>.25||Math.abs(audioEnd-duration)>.25)throw Error('فشل فحص اكتمال الصوت والإطارات.');}finally{input.dispose();}
+ return {blob,width:w,height:canvas.height,frames,duration,audioEnd,videoEnd:end};
+ }catch(e){last=e;try{await out?.cancel();}catch{}if(signal?.aborted||document.hidden)throw e;}}
+ throw Error('تعذر تصدير MP4: '+(last?.message||'خطأ غير معروف'));
+}
+export async function produceVideo({text,ai,password,signal,progress=()=>{},onArtifact=()=>{},checkpoint=null,onCheckpoint=()=>{}}){
+ guard(signal);progress('المدير الإبداعي: كتابة السيناريو وتحديد المشاهد…');
+ const topic=str(text,500),canvas=document.createElement('canvas');canvas.width=720;canvas.height=1280;const ctx=canvas.getContext('2d',{alpha:false});
+ let draft=checkpoint?.draft||null;
+ const scenes=await directIdea(topic,{ai,illustrate:password?sceneIllustrator(password):null,progress:t=>{guard(signal);progress(t);},draft,onDraft:d=>{draft=d;onCheckpoint({draft});}});
+ guard(signal);const script=scenes.map((s,i)=>'مشهد '+(i+1)+' — '+s.title+'\n'+s.text+'\n'+s.visual).join('\n\n');onArtifact({name:'storyboard.txt',type:'text/plain',blob:new Blob([script],{type:'text/plain'}),label:'السيناريو'});
+ for(let i=0;i<scenes.length;i++){const s=scenes[i];if(s.graph.missing)continue;drawShot(ctx,canvas,[s],[{start:0,end:1}],.5);onArtifact({name:'scene-'+(i+1)+'.png',type:'image/png',blob:await blobOf(canvas),label:'معاينة المشهد '+(i+1)});}
+ const missing=scenes.filter(s=>s.graph.missing).length;if(missing)throw Error(missing+' مشاهد لم يتوفر لها رسم. حُفظ السيناريو والمشاهد المكتملة. '+(scenes.find(s=>s.graph.missing)?.visualError||''));
+ await releaseLocal();guard(signal);
+ const narration=scenes.map(s=>s.text).join(' ');progress('المونتير: توليد التعليق الصوتي Fenrir…');const audio=await voiceAudio(narration,password);onArtifact({name:'narration.wav',type:'audio/wav',blob:audio.blob,label:'التعليق الصوتي'});const spans=makeTimeline(scenes,audio.decoded.duration);
+ guard(signal);await document.fonts?.ready;const result=await encodeMP4({canvas,draw:t=>drawShot(ctx,canvas,scenes,spans,t),decoded:audio.decoded,sceneCount:scenes.length,signal,progress});
+ onArtifact({name:'watad-video.mp4',type:'video/mp4',blob:result.blob,label:'الفيديو النهائي للمراجعة'});
+ const photos=scenes.filter(s=>s.graph.photo).length;
+ return {summary:'تم تصدير MP4 بصوت Fenrir: '+result.width+'×'+result.height+'، '+result.duration.toFixed(1)+' ثانية، '+result.frames+' إطارًا.',limits:[photos?photos+' مشاهد صور بحركة كاميرا، وليست تحريك أجزاء مستقلًا.':'رسوم 2D برمجية مبسطة.', 'توقيت الترجمة تقديري؛ الجودة الفنية والدقة العلمية تحتاجان مراجعة بشرية.'],checks:[{status:'pass',name:'اكتمال الفيديو والصوت',detail:'فحص الحاوية ومساري الصوت والصورة وعدد الإطارات والمدة'}]};
+}
+export async function produceDesign({text,ai,password,signal,progress=()=>{},onArtifact=()=>{}}){
+ guard(signal);progress('المدير الإبداعي: إعداد الاتجاه الفني…');let spec={title:'تصميم',visual:text,text:''};
+ try{const j=jsonObject(await ai(str(text,1000),{system:'Creative director for graphic design. Return JSON only {"title":"short design title","visual":"precise English image generation prompt: subject, composition, colors, style, format; no fake text","text":"exact Arabic copy requested, or empty"}. Follow the user brief; do not invent claims.',maxTokens:450,json:true}));spec={title:str(j.title,70)||'تصميم',visual:str(j.visual,1000)||text,text:str(j.text,200)};}catch{}
+ guard(signal);if(!password)throw Error('توليد الصور يحتاج رمز وتد الحالي.');
+ progress('مصمم الإعلانات: إنشاء الرسم الأصلي…');const prompt='High quality original graphic design artwork. '+spec.visual+'. Client brief: '+str(text,600)+'. No watermark, no unreadable invented lettering. If Arabic text requested, leave a suitable area for typesetting.';
+ const r=await fetch(BASE+'/animation-image',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password},body:JSON.stringify({prompt:prompt.slice(0,1700)}),signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error('توليد التصميم: '+r.status+' — '+(await r.text()).slice(0,150));const blob=await r.blob();if(!/^image\/(png|jpeg|webp)$/.test(blob.type)||blob.size<100)throw Error('محرك التصميم لم يرجع صورة صالحة.');
+ const url=URL.createObjectURL(blob);try{const im=await new Promise((resolve,reject)=>{const x=new Image();x.onload=()=>resolve(x);x.onerror=()=>reject(Error('تعذر فك الصورة'));x.src=url;});const c=document.createElement('canvas');const z=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*z);c.height=Math.round(im.naturalHeight*z);const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);if(spec.text){const h=Math.max(100,c.height*.20);ctx.fillStyle='rgba(15,20,25,.88)';ctx.fillRect(0,c.height-h,c.width,h);ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 '+Math.round(Math.min(52,c.width*.047))+'px Arial';ctx.fillStyle='#f5f7fa';ctx.fillText(spec.text,c.width/2,c.height-h/2,c.width*.88);}const png=await blobOf(c);onArtifact({name:'watad-design.png',type:'image/png',blob:png,label:'التصميم للمراجعة'});return {summary:'أنتج المصمم ملف PNG بدقة '+c.width+'×'+c.height+'.',limits:['صورة مولّدة وليست هوية متجهية قابلة للتحرير؛ المراجعة الفنية وحقوق العناصر مطلوبة.'],checks:[{name:'فك الصورة وإعادة تصديرها',status:'pass',detail:png.size+' bytes'}]};}finally{URL.revokeObjectURL(url);}
+}
+export async function executeRequest({text,staff,password,signal,progress=()=>{},onArtifact=()=>{},onCheckpoint=()=>{},checkpoint=null,connect=connectAI,video=produceVideo,design=produceDesign,company=runCompany}){
+ guard(signal);const {ai}=await connect(password,{progress});const route=checkpoint?.route||await routeRequest(text,ai);const kind=route.kind;onCheckpoint({...checkpoint,route});guard(signal);
+ if(kind==='chat'){const answer=await ai(str(text,1800),{system:'أنت العبد، المدير التنفيذي لشركة وتد تك. أجب بالعربية مباشرة. لا تدّع تنفيذ عمل لم ينفذ. إذا طلب المستخدم مشروعًا غير واضح، اطلب تحديد المخرج المطلوب.',maxTokens:350});return {summary:answer,limits:[],checks:[],route};}
+ if(kind==='video'||kind==='video3d'){
+ if(kind==='video3d')return {route,summary:'طلبك فيديو ثلاثي الأبعاد. محرك الرندر ثلاثي الأبعاد غير متاح في هذه النسخة؛ لم أستبدله بفيديو صور أو 2D.',limits:['نحتاج رندر 3D فعليًا قبل تسليم MP4 ثلاثي الأبعاد.'],checks:[],blocked:true};
+ const result=await video({text,ai,password,signal,progress,onArtifact,checkpoint:checkpoint?.video,onCheckpoint:v=>onCheckpoint({route,video:v})});return {...result,route};
+ }
+ if(kind==='design'&&!/شعار|لوجو|لوغو|هوية|هويه|logo|brand identity|svg|vector/i.test(text)){try{const result=await design({text,ai,password,signal,progress,onArtifact});return {...result,route};}catch(e){guard(signal);progress('تعذر محرك الصورة: '+e.message+'؛ محاولة إنتاج رسم متجهي قابل للتعديل.');}}
+ const project={name:route.name,client:'Mohammed',brief:str(text,1600),goal:route.goal,audience:route.audience,service:paths[kind]};
+ const cp=await company({staff,project,ai,signal,checkpoint:checkpoint?.company,progress:x=>progress(x.message),onCheckpoint:data=>onCheckpoint({route,company:data})});
+ guard(signal);for(const f of cp.files){const type=/\.svg$/i.test(f.path)?'image/svg+xml':/\.html$/i.test(f.path)?'text/html':/\.json$/i.test(f.path)?'application/json':'text/plain';onArtifact({name:f.path,type,blob:new Blob([f.content],{type}),label:f.path,content:f.content});}
+ const last=new Map(cp.logs.map(x=>[x.role,x]));const incomplete=cp.roles.filter(id=>last.get(id)?.status!=='completed');const main=kind==='web'?cp.files.some(f=>f.path==='index.html'):kind==='model'?cp.files.some(f=>/\.obj$/i.test(f.path)):cp.files.some(f=>/\.svg$/i.test(f.path));
+ const report={route,summary:main?'أنشأ الفريق '+cp.files.length+' ملفًا قابلاً للتنزيل.':'لم يُنتج الفريق المخرج الأساسي المطلوب. سُلّمت الملفات الجزئية فقط.',limits:[...(incomplete.length?['مهام غير مكتملة: '+incomplete.map(id=>staff.find(s=>s.id===id)?.name||id).join('، ')]:[]),kind==='web'?'المصدر غير منشور ولم تُختبر الوظائف في متصفح معزول فعليًا.':kind==='model'?'المجسم هندسة أولية OBJ، وليس رندرًا سينمائيًا أو ملف Blender أصليًا.':'الرسوم SVG تحتاج مراجعة فنية.'],checks:cp.checks,blocked:!main||cp.checks.some(c=>c.status==='fail')};
+ return report;
+}
