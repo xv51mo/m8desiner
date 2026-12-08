@@ -1,3 +1,4 @@
+import {plan3D,create3DRenderer} from './alabd-3d.js?v=1';
 import {runCompany,jsonObject} from './execution-runtime.js?v=11';
 import {directIdea,drawGraph} from '../watad-ai-director-v2.js?v=24';
 import {makeTimeline,sceneAt} from '../watad-animation-v1.js';
@@ -10,7 +11,7 @@ export function classifyRequest(text){
  const q=str(text,2000);
  const video=/فيديو|فديو|فيدو|موشن|تحريك|انيميشن|أنيميشن|انميشن|ريلز?|مونتاج|motion|animation|video|reel|commercial clip|مشهد متحرك/i.test(q);
  const three=/ثلاثي|ثري دي|3\s*d|cgi|مجسم|مجسّم|blender/i.test(q);
- if(video)return three?'video3d':'video';
+ if(video||(three&&/اعلان|إعلان|commercial|advertisement/i.test(q)))return three?'video3d':'video';
  if(/موقع|تطبيق|منصة|منصه|برمج|لوحة تحكم|صفحة هبوط|website|web app|landing page|dashboard|html|react|saas/i.test(q))return 'web';
  if(three)return 'model';
  if(/شعار|لوجو|لوغو|هوية|هويه|بوستر|ملصق|غلاف|تصميم|صمم|صورة|صوره|اعلان|إعلان|logo|poster|brand|graphic|illustration|image/i.test(q))return 'design';
@@ -66,6 +67,19 @@ export async function produceVideo({text,ai,password,signal,progress=()=>{},onAr
  const photos=scenes.filter(s=>s.graph.photo).length;
  return {summary:'تم تصدير MP4 بصوت Fenrir: '+result.width+'×'+result.height+'، '+result.duration.toFixed(1)+' ثانية، '+result.frames+' إطارًا.',limits:[photos?photos+' مشاهد صور بحركة كاميرا، وليست تحريك أجزاء مستقلًا.':'رسوم 2D برمجية مبسطة.', 'توقيت الترجمة تقديري؛ الجودة الفنية والدقة العلمية تحتاجان مراجعة بشرية.'],checks:[{status:'pass',name:'اكتمال الفيديو والصوت',detail:'فحص الحاوية ومساري الصوت والصورة وعدد الإطارات والمدة'}]};
 }
+export async function produce3DVideo({text,ai,password,signal,progress=()=>{},onArtifact=()=>{},checkpoint=null,onCheckpoint=()=>{}}){
+ guard(signal);if(!password)throw Error('أدخل رمز وتد الحالي لإنتاج الفيديو بالصوت.');
+ const plan=checkpoint?.plan||await plan3D({text,ai,parse:jsonObject,progress:t=>{guard(signal);progress(t);}});onCheckpoint({plan});guard(signal);
+ const json=JSON.stringify(plan,null,2);onArtifact({name:'3d-scene.json',type:'application/json',blob:new Blob([json],{type:'application/json'}),content:json,label:'ملف هندسة ولقطات 3D'});
+ await releaseLocal();progress('مصمم التحريك الثلاثي: تهيئة WebGL والمجسمات والإضاءة…');const stage=await create3DRenderer(plan.model);const canvas=document.createElement('canvas');canvas.width=720;canvas.height=1280;const ctx=canvas.getContext('2d',{alpha:false});
+ try{
+ const scenes=plan.scenes;
+ function draw(spans,t){const {i,p,local}=sceneAt(t,spans),s=scenes[i],img=stage.render(canvas,s,p,local);ctx.save();ctx.setTransform(canvas.width/720,0,0,canvas.height/1280,0,0);ctx.fillStyle='#0f1419';ctx.fillRect(0,0,720,1280);ctx.drawImage(img,0,95,720,1024);ctx.fillStyle='#0f1419';ctx.fillRect(0,0,720,95);ctx.fillRect(0,1110,720,170);ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 30px Arial';ctx.fillStyle='#f5f7fa';ctx.fillText(s.title,360,48,660);const words=s.text.trim().split(/\s+/),first=Math.floor(Math.min(words.length-1,Math.floor(p*words.length))/5)*5;ctx.font='700 33px Arial';ctx.fillText(words.slice(first,first+5).join(' '),360,1160,650);ctx.font='600 22px Arial';ctx.fillStyle='#00c2a8';ctx.fillText('@watad.tech',360,1242,650);ctx.restore();return i;}
+ const previewSpans=makeTimeline(scenes,scenes.length*4);for(let i=0;i<scenes.length;i++){guard(signal);draw(previewSpans,(previewSpans[i].start+previewSpans[i].end)/2);onArtifact({name:'3d-shot-'+(i+1)+'.png',type:'image/png',blob:await blobOf(canvas),label:'معاينة رندر ثلاثي '+(i+1)});}
+ progress('المونتير: إنشاء صوت Fenrir…');const audio=await voiceAudio(scenes.map(s=>s.text).join(' '),password);onArtifact({name:'narration.wav',type:'audio/wav',blob:audio.blob,label:'التعليق الصوتي'});const spans=makeTimeline(scenes,audio.decoded.duration);guard(signal);const result=await encodeMP4({canvas,draw:t=>draw(spans,t),decoded:audio.decoded,sceneCount:scenes.length,signal,progress});onArtifact({name:'watad-3d.mp4',type:'video/mp4',blob:result.blob,label:'فيديو 3D للمراجعة'});
+ return {summary:'رندر فيديو ثلاثي الأبعاد باستخدام Three.js، '+stage.partCount+' جزءًا هندسيًا و'+scenes.length+' لقطات، '+result.duration.toFixed(1)+' ثانية.',limits:['هندسة أولية من أشكال 3D أساسية، وليست نمذجة Blender عالية التفاصيل.','التزامن تقديري؛ يلزم فحص دقة المجسم والمظهر الفني.'],checks:[{status:'pass',name:'اكتمال مساري الفيديو والصوت',detail:result.frames+' إطار · '+result.width+'p'}]};
+ }finally{stage.dispose();}
+}
 export async function produceDesign({text,ai,password,signal,progress=()=>{},onArtifact=()=>{}}){
  guard(signal);progress('المدير الإبداعي: إعداد الاتجاه الفني…');let spec={title:'تصميم',visual:text,text:''};
  try{const j=jsonObject(await ai(str(text,1000),{system:'Creative director for graphic design. Return JSON only {"title":"short design title","visual":"precise English image generation prompt: subject, composition, colors, style, format; no fake text","text":"exact Arabic copy requested, or empty"}. Follow the user brief; do not invent claims.',maxTokens:450,json:true}));spec={title:str(j.title,70)||'تصميم',visual:str(j.visual,1000)||text,text:str(j.text,200)};}catch{}
@@ -74,11 +88,11 @@ export async function produceDesign({text,ai,password,signal,progress=()=>{},onA
  const r=await fetch(BASE+'/animation-image',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password},body:JSON.stringify({prompt:prompt.slice(0,1700)}),signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error('توليد التصميم: '+r.status+' — '+(await r.text()).slice(0,150));const blob=await r.blob();if(!/^image\/(png|jpeg|webp)$/.test(blob.type)||blob.size<100)throw Error('محرك التصميم لم يرجع صورة صالحة.');
  const url=URL.createObjectURL(blob);try{const im=await new Promise((resolve,reject)=>{const x=new Image();x.onload=()=>resolve(x);x.onerror=()=>reject(Error('تعذر فك الصورة'));x.src=url;});const c=document.createElement('canvas');const z=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*z);c.height=Math.round(im.naturalHeight*z);const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);if(spec.text){const h=Math.max(100,c.height*.20);ctx.fillStyle='rgba(15,20,25,.88)';ctx.fillRect(0,c.height-h,c.width,h);ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 '+Math.round(Math.min(52,c.width*.047))+'px Arial';ctx.fillStyle='#f5f7fa';ctx.fillText(spec.text,c.width/2,c.height-h/2,c.width*.88);}const png=await blobOf(c);onArtifact({name:'watad-design.png',type:'image/png',blob:png,label:'التصميم للمراجعة'});return {summary:'أنتج المصمم ملف PNG بدقة '+c.width+'×'+c.height+'.',limits:['صورة مولّدة وليست هوية متجهية قابلة للتحرير؛ المراجعة الفنية وحقوق العناصر مطلوبة.'],checks:[{name:'فك الصورة وإعادة تصديرها',status:'pass',detail:png.size+' bytes'}]};}finally{URL.revokeObjectURL(url);}
 }
-export async function executeRequest({text,staff,password,signal,progress=()=>{},onArtifact=()=>{},onCheckpoint=()=>{},checkpoint=null,connect=connectAI,video=produceVideo,design=produceDesign,company=runCompany}){
+export async function executeRequest({text,staff,password,signal,progress=()=>{},onArtifact=()=>{},onCheckpoint=()=>{},checkpoint=null,connect=connectAI,video=produceVideo,video3d=produce3DVideo,design=produceDesign,company=runCompany}){
  guard(signal);const {ai}=await connect(password,{progress});const route=checkpoint?.route||await routeRequest(text,ai);const kind=route.kind;onCheckpoint({...checkpoint,route});guard(signal);
  if(kind==='chat'){const answer=await ai(str(text,1800),{system:'أنت العبد، المدير التنفيذي لشركة وتد تك. أجب بالعربية مباشرة. لا تدّع تنفيذ عمل لم ينفذ. إذا طلب المستخدم مشروعًا غير واضح، اطلب تحديد المخرج المطلوب.',maxTokens:350});return {summary:answer,limits:[],checks:[],route};}
  if(kind==='video'||kind==='video3d'){
- if(kind==='video3d')return {route,summary:'طلبك فيديو ثلاثي الأبعاد. محرك الرندر ثلاثي الأبعاد غير متاح في هذه النسخة؛ لم أستبدله بفيديو صور أو 2D.',limits:['نحتاج رندر 3D فعليًا قبل تسليم MP4 ثلاثي الأبعاد.'],checks:[],blocked:true};
+ if(kind==='video3d'){const result=await video3d({text,ai,password,signal,progress,onArtifact,checkpoint:checkpoint?.video3d,onCheckpoint:v=>onCheckpoint({route,video3d:v})});return {...result,route};}
  const result=await video({text,ai,password,signal,progress,onArtifact,checkpoint:checkpoint?.video,onCheckpoint:v=>onCheckpoint({route,video:v})});return {...result,route};
  }
  if(kind==='design'&&!/شعار|لوجو|لوغو|هوية|هويه|logo|brand identity|svg|vector/i.test(text)){try{const result=await design({text,ai,password,signal,progress,onArtifact});return {...result,route};}catch(e){guard(signal);progress('تعذر محرك الصورة: '+e.message+'؛ محاولة إنتاج رسم متجهي قابل للتعديل.');}}
