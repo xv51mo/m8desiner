@@ -9,20 +9,28 @@ const str=(v,n=1000)=>String(v??'').trim().slice(0,n);
 const guard=signal=>{if(signal?.aborted)throw Error('أوقف المستخدم التنفيذ.');};
 export function classifyRequest(text){
  const q=str(text,2000);
+ if(/^(هلو|هلا|مرحبا|السلام عليكم|شلونك|شونك|هاي|hello|hi)[!؟?. ]*$/i.test(q))return 'chat';
  const video=/فيديو|فديو|فيدو|موشن|تحريك|انيميشن|أنيميشن|انميشن|ريلز?|مونتاج|motion|animation|video|reel|commercial clip|مشهد متحرك/i.test(q);
  const three=/ثلاثي|ثري دي|3\s*d|cgi|مجسم|مجسّم|blender/i.test(q);
+ const action=/(?:^|\s)(?:صمم\S*|سوي\S*|سوّي\S*|اصنع|أنشئ|انشئ|انشأ|ابني|ابنِ|برمج\S*|طور\S*|طوّر\S*|نفذ\S*|نفّذ\S*|انتج\S*|أنتج\S*|جهز\S*|جهّز\S*|اريد|أريد|ابي|اعمل|make|create|build|design|produce)(?:\s|$)/i.test(q);
+ if(/^(?:جاوبني|أجبني|اجبني|رد علي|اكتب لي نص فقط|نص فقط|بدون فيديو|سؤال)(?:\s|$)/.test(q))return 'chat';
+ if(!action&&/^(?:ما هو|ما هي|ما الفرق|ما سبب|ماهو|ماهي|ماذا|لماذا|ليش|كيف|شلون|شون|هل|متى|وين|أين|كم|اشرح لي|اشرحلي|وضح لي|شنو|what|why|how|when|where)(?:\s|$)/i.test(q))return 'chat';
  if(video||(three&&/اعلان|إعلان|commercial|advertisement/i.test(q)))return three?'video3d':'video';
- if(/موقع|تطبيق|منصة|منصه|برمج|لوحة تحكم|صفحة هبوط|website|web app|landing page|dashboard|html|react|saas/i.test(q))return 'web';
+ if(action&&/موقع|تطبيق|منصة|منصه|برمج|لوحة تحكم|صفحة هبوط|website|web app|landing page|dashboard|html|react|saas/i.test(q))return 'web';
  if(three)return 'model';
  if(/شعار|لوجو|لوغو|هوية|هويه|بوستر|ملصق|غلاف|تصميم|صمم|صورة|صوره|اعلان|إعلان|logo|poster|brand|graphic|illustration|image/i.test(q))return 'design';
- if(/^(هلو|هلا|مرحبا|السلام عليكم|شلونك|شونك|هاي|hello|hi)[!؟?. ]*$/i.test(q))return 'chat';
- return 'unknown';
+ return 'video';
 }
 export const paths={web:'Web Development',design:'Graphic Design',model:'3D Production',video:'Motion Graphics',video3d:'3D Production'};
-export async function routeRequest(text,ai){
- const guess=classifyRequest(text);if(guess!=='unknown')return {kind:guess,name:str(text,75),goal:str(text,220),audience:'الجمهور المناسب للطلب'};
- try{const raw=await ai(str(text,1600),{system:'Classify the user request for a creative studio. JSON only: {"kind":"web|design|model|video|video3d|chat","name":"short Arabic title","goal":"goal","audience":"intended audience"}. Use chat for non-production questions. Do not invent details.',json:true,maxTokens:220});const j=jsonObject(raw);return {kind:['web','design','model','video','video3d','chat'].includes(j.kind)?j.kind:'chat',name:str(j.name,75)||str(text,75),goal:str(j.goal,220)||str(text,220),audience:str(j.audience,120)||'الجمهور المناسب للطلب'};}catch{return {kind:'chat',name:str(text,75),goal:str(text,220),audience:''};}
+export function resolveRequest(text,previous=null){
+ const input=str(text,1600);if(!input)throw Error('اكتب طلبك.');
+ const reference=/^(?:سويها|سويه|سوّيها|سوّيه|خليها|خليه|حولها|حوله|حوّلها|حوّله|حوّل|حول|كمل|كمّل|عيدها|عيده|اعد|أعد|عدلها|عدّلها|اختصره|اختصرها|طوله|طولها)(?:\s|$)/.test(input)||/(?:الموضوع السابق|الطلب السابق|الفيديو السابق|نفس الموضوع|نفس الفكرة|هذا الموضوع|الفكرة السابقة|هذا النص|هذا الكلام)/.test(input);
+ const brief=previous?.text&&reference?str(previous.text+'\nالتعديل المطلوب: '+input,1600):input;
+ let kind=classifyRequest(input);
+ if(previous&&reference&&!/فيديو|فديو|موشن|ريل|تحريك|3\s*d|ثلاثي|مجسم|شعار|بوستر|موقع|تطبيق|صورة|تصميم|نص فقط/i.test(input)&&['video','video3d','web','model','design'].includes(previous.kind))kind=previous.kind;
+ return {kind,brief,name:str(input,75),goal:str(input,220),audience:'الجمهور المناسب للطلب'};
 }
+export async function routeRequest(text,ai,previous=null){return resolveRequest(text,previous);}
 export async function connectAI(password,{progress=()=>{},ready=cloudReady,writer=cloudWriter}={}){
  if(!password||!password.trim())throw Error('أدخل رمز وتد الحالي من زر الرمز لتشغيل الموظفين.');
  progress('العبد: أفحص اتصال الخادم…');
@@ -155,8 +163,8 @@ export async function produceDesign({text,ai,password,signal,progress=()=>{},onA
  const r=await fetch(BASE+'/animation-image',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+password},body:JSON.stringify({prompt:prompt.slice(0,1700)}),signal:AbortSignal.timeout(120000)});if(!r.ok)throw Error('توليد التصميم: '+r.status+' — '+(await r.text()).slice(0,150));const blob=await r.blob();if(!/^image\/(png|jpeg|webp)$/.test(blob.type)||blob.size<100)throw Error('محرك التصميم لم يرجع صورة صالحة.');
  const url=URL.createObjectURL(blob);try{const im=await new Promise((resolve,reject)=>{const x=new Image();x.onload=()=>resolve(x);x.onerror=()=>reject(Error('تعذر فك الصورة'));x.src=url;});const c=document.createElement('canvas');const z=Math.min(1,1600/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.round(im.naturalWidth*z);c.height=Math.round(im.naturalHeight*z);const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);if(spec.text){const h=Math.max(100,c.height*.20);ctx.fillStyle='rgba(15,20,25,.88)';ctx.fillRect(0,c.height-h,c.width,h);ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 '+Math.round(Math.min(52,c.width*.047))+'px Arial';ctx.fillStyle='#f5f7fa';ctx.fillText(spec.text,c.width/2,c.height-h/2,c.width*.88);}const png=await blobOf(c);onArtifact({name:'watad-design.png',type:'image/png',blob:png,label:'التصميم للمراجعة'});return {summary:'أنتج المصمم ملف PNG بدقة '+c.width+'×'+c.height+'.',limits:['صورة مولّدة وليست هوية متجهية قابلة للتحرير؛ المراجعة الفنية وحقوق العناصر مطلوبة.'],checks:[{name:'فك الصورة وإعادة تصديرها',status:'pass',detail:png.size+' bytes'}]};}finally{URL.revokeObjectURL(url);}
 }
-export async function executeRequest({text,staff,password,signal,progress=()=>{},onArtifact=()=>{},onCheckpoint=()=>{},checkpoint=null,connect=connectAI,video=produceVideo,video3d=produce3DVideo,design=produceDesign,company=runCompany}){
- guard(signal);const {ai}=await connect(password,{progress});const route=checkpoint?.route||await routeRequest(text,ai);const kind=route.kind;onCheckpoint({...checkpoint,route});guard(signal);
+export async function executeRequest({text,staff,password,signal,progress=()=>{},onArtifact=()=>{},onCheckpoint=()=>{},checkpoint=null,previous=null,connect=connectAI,video=produceVideo,video3d=produce3DVideo,design=produceDesign,company=runCompany}){
+ guard(signal);const {ai}=await connect(password,{progress});const route=checkpoint?.route||await routeRequest(text,ai,previous);const kind=route.kind;text=route.brief||text;onCheckpoint({...checkpoint,route});guard(signal);progress('العبد: '+({video:'إنتاج فيديو موشن كامل',video3d:'إنتاج فيديو ثلاثي الأبعاد',design:'إنتاج التصميم',model:'إنتاج المجسم',web:'بناء الموقع',chat:'الإجابة عن السؤال'}[kind]||'بدء العمل')+'…');
  if(kind==='chat'){const answer=await ai(str(text,1800),{system:'أنت العبد، المدير التنفيذي لشركة وتد تك. أجب بالعربية مباشرة. لا تدّع تنفيذ عمل لم ينفذ. إذا طلب المستخدم مشروعًا غير واضح، اطلب تحديد المخرج المطلوب.',maxTokens:350});return {summary:answer,limits:[],checks:[],route};}
  if(kind==='video'||kind==='video3d'){
  if(kind==='video3d'){const result=await video3d({text,ai,password,signal,progress,onArtifact,checkpoint:checkpoint?.video3d,onCheckpoint:v=>onCheckpoint({route,video3d:v})});return {...result,route};}
