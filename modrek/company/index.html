@@ -4,7 +4,7 @@
 <main><div id="intro" class="intro"><h1>شنو تريد نسويلك؟</h1><p>احچي ويا العبد. يختار الفريق، ينفّذ الطلب بالأدوات المتوفرة ويسلّم الملفات للمراجعة. لا تحتاج تختار قسم أو موظف.</p><div class="examples" id="examples"></div><details><summary>حدود الأدوات الحالية</summary><p class="muted">ملفات مواقع، تصميم PNG/SVG، مجسمات OBJ، وفيديو 2D و3D بصوت Fenrir عند توفر الخادم والترميز. رندر 3D أولي باستخدام WebGL، لا تشغيل خارجي لـ Blender أو Adobe ولا رندر سينمائي عالي التفاصيل. لا نشر تلقائي أو شراء. البيانات والمخرجات تبقى في هذه الجلسة؛ نزّلها قبل إغلاق الصفحة. جميع مهام الذكاء تحتاج رمز وتد واتصالًا صالحًا بالخادم؛ لا يوجد تحويل صامت إلى نموذج الهاتف.</p><a href="./launch.html">محرك الإنتاج على الخادم (Codespaces أو الكمبيوتر)</a> · <a href="./management.html">لوحة الإدارة السابقة</a> · <a href="../animation.html">استوديو الأنيميشن السابق</a></details></div><div id="chat" aria-live="polite"></div></main>
 <div id="dock"><div id="keyPanel" class="password" hidden><label for="secret">رمز وتد الحالي، للذكاء السحابي والصوت</label><input id="secret" type="password" autocomplete="off" placeholder="أدخل الرمز مرة واحدة"><p class="muted">يبقى الرمز في الذاكرة خلال الجلسة، ولا يُحفظ في الملفات.</p><button id="keyDone" class="primary">حفظ للجلسة</button></div><div class="composer"><textarea id="prompt" placeholder="اطلب من العبد أي مشروع…" maxlength="2000" aria-label="طلبك"></textarea><div class="row actions"><button id="stop" disabled>إيقاف</button><span id="mode" class="muted">تنفيذ مباشر</span><button id="send" class="primary">نفّذ الطلب ↑</button></div></div><div class="hint">المخرجات للمراجعة، ولا يُنشر أي مشروع دون موافقتك.</div></div>
 <script type="module">
-import {executeRequest,classifyRequest} from './alabd-runtime.js?v=4';
+import {executeRequest,classifyRequest,unlockExportAudio,closeExportAudio} from './alabd-runtime.js?v=41';
 import {releaseLocal} from '../watad-local-ai-v10.js?v=23';
 import {zipProject,safePreview} from '../watad-workspace-v9.js';
 const $=id=>document.getElementById(id),E=(tag,t)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=String(t);return e;};
@@ -17,7 +17,20 @@ function bubble(kind,text){$('intro').hidden=true;const b=E('div');b.className='
 function saveBlob(name,blob){const u=URL.createObjectURL(blob),a=E('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),3000);}
 function fileCard(parent,f){const card=E('div');card.className='artifact';const u=URL.createObjectURL(f.blob);urls.add(u);const a=item(card,'a',f.label||f.name);a.href=u;a.download=f.name.split('/').pop();item(card,'div',f.name+' · '+Math.max(1,Math.round(f.blob.size/1024))+' KB','muted');
  if(/^image\//.test(f.type)){const image=E('img');image.src=u;image.alt=f.label||f.name;card.append(image);}
- else if(/^video\//.test(f.type)){const v=E('video');v.src=u;v.controls=true;v.playsInline=true;v.preload='metadata';card.append(v);}
+ else if(/^video\//.test(f.type)){
+ const v=E('video');v.controls=true;v.playsInline=true;v.preload='metadata';v.setAttribute('playsinline','');
+ const note=item(card,'p','جاري فحص معاينة الفيديو…','muted');
+ v.onloadedmetadata=()=>{note.textContent='الفيديو جاهز للحفظ · '+(Number.isFinite(v.duration)?v.duration.toFixed(1)+' ثانية':'MP4');};
+ v.onerror=()=>{note.textContent='تعذر عرض المعاينة في هذا المتصفح. جرّب حفظ الملف وفتحه من تطبيق الملفات.';};
+ v.src=u;card.append(v);
+ const row=item(card,'div',undefined,'row');
+ const dl=item(row,'a','تنزيل MP4');dl.href=u;dl.download=f.name.split('/').pop();dl.style.cssText='display:inline-block;border:1px solid #40575a;border-radius:10px;padding:10px 14px;';
+ button(row,'حفظ / مشاركة الفيديو',async()=>{
+ try{const file=new File([f.blob],f.name.split('/').pop(),{type:'video/mp4'});if(navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});}else{const link=E('a');link.href=u;link.download=file.name;document.body.append(link);link.click();link.remove();note.textContent='استخدم قائمة التنزيلات في المتصفح أو اضغط مطولًا على رابط تنزيل MP4.';}}
+ catch(e){if(e.name!=='AbortError')note.textContent='تعذر فتح المشاركة: '+e.message+'؛ استخدم تنزيل MP4.';}
+ });
+ const open=item(row,'a','فتح الفيديو');open.href=u;open.target='_blank';open.rel='noopener noreferrer';
+ }
  else if(/^audio\//.test(f.type)){const audio=E('audio');audio.src=u;audio.controls=true;audio.preload='metadata';card.append(audio);}
  else if(f.name==='index.html'&&f.content){button(card,'معاينة ثابتة',()=>{if(card.querySelector('iframe'))return;const frame=E('iframe');frame.setAttribute('sandbox','');frame.srcdoc=safePreview(f.content);card.append(frame);item(card,'p','المعاينة تمنع JavaScript والشبكة. اختبر الوظائف بعد تنزيل المشروع.','muted');});}
  parent.append(card);return {card,url:u};
@@ -28,7 +41,7 @@ $('keyBtn').onclick=()=>{$('keyPanel').hidden?keyOpen():$('keyPanel').hidden=tru
 $('keyDone').onclick=()=>{const value=$('secret').value.trim();if(!value){$('mode').textContent='أدخل رمز وتد الحالي';return;}secret=value;$('secret').value='';$('keyPanel').hidden=true;$('mode').textContent='الرمز محفوظ للجلسة';if(pendingSend){pendingSend=false;$('send').click();}else $('prompt').focus();};
 $('newBtn').onclick=reset;$('stop').onclick=()=>{if(active){active.abort();$('mode').textContent='إيقاف بعد الطلب الجاري';}};
 for(const t of ['صمملي بوستر لمقهى مختص','ابني موقع حجوزات لمطعم','سوّي فيديو يشرح تبخر الماء','صمم مجسم ثلاثي الأبعاد لمنتج'])button($('examples'),t,()=>{$('prompt').value=t;$('prompt').focus();});
-async function run(text,previous=null){if(active)return;const controller=new AbortController();active=controller;$('send').disabled=true;$('stop').disabled=false;$('newBtn').disabled=true;
+async function run(text,previous=null){if(active)return;unlockExportAudio();const controller=new AbortController();active=controller;$('send').disabled=true;$('stop').disabled=false;$('newBtn').disabled=true;
  const job=previous||{text,checkpoint:null,files:new Map(),answer:null};last=job;if(!previous)bubble('user',text);const b=job.answer||bubble('assistant');job.answer=b;
  b.querySelector('.retry')?.remove();const status=job.status||item(b,'p','أستلم الطلب…','status');job.status=status;const files=job.container||item(b,'div');job.container=files;
  try{
@@ -42,8 +55,8 @@ async function run(text,previous=null){if(active)return;const controller=new Abo
  const textFiles=[...job.files.values()].filter(f=>typeof f.content==='string');if(textFiles.length)button(report,'تنزيل ملفات المشروع ZIP',()=>{try{const bytes=zipProject(textFiles.map(f=>({path:f.name,content:f.content})));saveBlob('watad-project.zip',new Blob([bytes],{type:'application/zip'}));}catch(e){status.textContent=e.message;}});
  if(result.blocked){const retry=button(report,'استكمال التنفيذ',()=>run(text,job));retry.className='retry';}
  else if(job.files.size)item(report,'p','المخرجات جاهزة للمراجعة، وليست معتمدة للنشر.','muted');
- }catch(e){status.textContent='تعذر إكمال الطلب: '+String(e?.message||e);if(job.files.size)item(b,'p','الملفات التي أُنشئت باقية أعلاه.','muted');const retry=button(b,'استكمال الطلب',()=>run(text,job));retry.className='retry';}
- finally{await releaseLocal().catch(()=>{});active=null;$('send').disabled=false;$('stop').disabled=true;$('newBtn').disabled=false;$('mode').textContent='جاهز';scroll();}
+ }catch(e){status.textContent='تعذر إكمال الطلب: '+String(e?.message||e);if(job.files.size)item(b,'p','الملفات التي أُنشئت باقية أعلاه. إذا ظهر الصوت دون MP4 فاضغط استكمال الطلب لإعادة التصدير من المشاهد والصوت المحفوظين في الجلسة.','muted');const retry=button(b,'استكمال الطلب',()=>run(text,job));retry.className='retry';}
+ finally{await releaseLocal().catch(()=>{});await closeExportAudio().catch(()=>{});active=null;$('send').disabled=false;$('stop').disabled=true;$('newBtn').disabled=false;$('mode').textContent='جاهز';scroll();}
 }
 $('send').onclick=()=>{if(active)return;const text=$('prompt').value.trim();if(!text)return;if(!secret&&!/^(هلو|هلا|مرحبا|السلام عليكم|شلونك|شونك|هاي|hello|hi)[!؟?. ]*$/i.test(text)){pendingSend=true;keyOpen();$('mode').textContent='أدخل الرمز لتشغيل الموظفين';return;}$('prompt').value='';run(text);};
 $('prompt').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('send').click();}});
